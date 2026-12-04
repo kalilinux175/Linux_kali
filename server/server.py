@@ -1,12 +1,18 @@
-import http.server
-import socketserver
-import os
-import sys
 
-# Bind to 0.0.0.0 so the server listens on all available network interfaces
-# (required when exposing via port forwarding, reverse proxy, cloud VM, or tunnel).
+
+
+PY icon
+public_server
+import http.server
+import os
+import socket
+import socketserver
+import sys
+import time
+
 HOST = "0.0.0.0"
-PORT = int(os.environ.get("PORT", "8080"))
+START_PORT = int(os.environ.get("PORT", "8080"))
+MAX_PORT_TRIES = int(os.environ.get("MAX_PORT_TRIES", "20"))
 SERVE_DIR = os.environ.get("SERVE_DIR", os.getcwd())
 
 
@@ -15,7 +21,6 @@ class QuietPublicHandler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*args, directory=SERVE_DIR, **kwargs)
 
     def end_headers(self):
-        # Basic security & CORS headers suitable for a lightweight public server
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -32,9 +37,9 @@ class ReusableTCPServer(socketserver.ThreadingMixIn, http.server.TCPServer):
     daemon_threads = True
 
 
-def main():
-    os.makedirs(SERVE_DIR, exist_ok=True)
-    index_path = os.path.join(SERVE_DIR, "index.html")
+def ensure_starter_page(directory: str) -> None:
+    os.makedirs(directory, exist_ok=True)
+    index_path = os.path.join(directory, "index.html")
     if not os.path.exists(index_path):
         with open(index_path, "w", encoding="utf-8") as f:
             f.write("""<!DOCTYPE html>
@@ -77,14 +82,54 @@ def main():
 </html>
 """)
 
-    with ReusableTCPServer((HOST, PORT), QuietPublicHandler) as httpd:
-        print(f"Serving '{SERVE_DIR}' publicly on http://{HOST}:{PORT} (Ctrl+C to stop)")
+
+def bind_available_server(host: str, start_port: int, max_tries: int) -> ReusableTCPServer:
+    last_error = None
+    for offset in range(max_tries):
+        port = start_port + offset
         try:
+            server = ReusableTCPServer((host, port), QuietPublicHandler)
+            return server
+        except OSError as exc:
+            last_error = exc
+            if exc.errno in (socket.EADDRINUSE, 98, 10048):
+                print(f"[INFO] Port {port} is busy, trying {port + 1}...")
+                continue
+            raise
+    raise RuntimeError(
+        f"Could not bind to any port in {start_port}..{start_port + max_tries - 1}: {last_error}"
+    )
+
+
+def run_supervisor() -> None:
+    ensure_starter_page(SERVE_DIR)
+    restart_delay = 1.0
+
+    while True:
+        httpd = None
+        try:
+            httpd = bind_available_server(HOST, START_PORT, MAX_PORT_TRIES)
+            actual_port = httpd.server_address[1]
+            print(f"[OK] http.server.TCPServer running on http://{HOST}:{actual_port} (dir: {SERVE_DIR})")
+            restart_delay = 1.0
             httpd.serve_forever()
         except KeyboardInterrupt:
-            print("\nShutting down server...")
-            httpd.server_close()
+            print("\n[STOP] Shutting down server...")
+            if httpd is not None:
+                httpd.server_close()
+            break
+        except Exception as exc:
+            print(f"[ERROR] Server stopped unexpectedly: {exc}")
+            if httpd is not None:
+                try:
+                    httpd.server_close()
+                except Exception:
+                    pass
+            print(f"[AUTO-RESTART] Retrying in {restart_delay:.1f}s...")
+            time.sleep(restart_delay)
+            restart_delay = min(restart_delay * 1.5, 10.0)
 
 
 if __name__ == "__main__":
-    main()
+    run_supervisor()
+Analyzing
