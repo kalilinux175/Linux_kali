@@ -1,3 +1,6 @@
+<p align="center">
+  <img src="assets/banner.png" width="100%" alt="THE SHADOW">
+</p>
 # Phoneinfo
 # ◈ THE SHADOW
 ### Advanced OSINT & Public Information Toolkit
