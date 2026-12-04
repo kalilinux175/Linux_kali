@@ -16,6 +16,13 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+# Make sure box/check characters don't crash legacy Windows consoles
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
+
 # Enable ANSI escape sequences on Windows terminals
 if os.name == 'nt':
     os.system('color')
@@ -33,7 +40,12 @@ GRAY = '\033[90m'
 BOLD = '\033[1m'
 RESET = '\033[0m'
 
-# ASCII Art Components (Fixed line widths for clean side-by-side rendering)
+ANSI_RE = re.compile(r'\033\[[0-9;]*m')
+
+# Only offer deletion when the risk score reaches this value
+DELETE_PROMPT_THRESHOLD = 30
+
+# ASCII Art Components
 LEFT_PANEL = [
     f"{BRIGHT_GREEN}     .---.     {RESET}",
     f"{BRIGHT_GREEN}    /     \\    {RESET}",
@@ -86,6 +98,16 @@ RIGHT_PANEL = [
 ]
 
 
+def visible_len(text: str) -> int:
+    """Length of a string ignoring ANSI color codes."""
+    return len(ANSI_RE.sub('', text))
+
+
+def pad_visible(text: str, width: int) -> str:
+    """Pad to a visible width, ignoring ANSI color codes."""
+    return text + ' ' * max(0, width - visible_len(text))
+
+
 def clear_screen():
     os.system('cls' if os.name == 'nt' else 'clear')
 
@@ -96,15 +118,16 @@ def print_banner():
     print(f"{BOLD}{CYAN}   VIRUSSCANNER {YELLOW}v1.0.0.9{CYAN} | MULTI-TOOL INDIVIDUAL FILE & ANONYMOUS DATA ENGINE{RESET}")
     print(f"{GRAY}{'=' * 84}{RESET}\n")
 
-    # Pad panels to match longest height cleanly
+    # Pad each panel to its own widest visible line so columns always align
+    left_w = max(visible_len(s) for s in LEFT_PANEL)
+    center_w = max(visible_len(s) for s in CENTER_KALI_LOGO)
+    right_w = max(visible_len(s) for s in RIGHT_PANEL)
     max_lines = max(len(LEFT_PANEL), len(CENTER_KALI_LOGO), len(RIGHT_PANEL))
-    blank_side = "               "
-    blank_center = "                                                "
 
     for i in range(max_lines):
-        left = LEFT_PANEL[i] if i < len(LEFT_PANEL) else blank_side
-        center = CENTER_KALI_LOGO[i] if i < len(CENTER_KALI_LOGO) else blank_center
-        right = RIGHT_PANEL[i] if i < len(RIGHT_PANEL) else blank_side
+        left = pad_visible(LEFT_PANEL[i] if i < len(LEFT_PANEL) else "", left_w)
+        center = pad_visible(CENTER_KALI_LOGO[i] if i < len(CENTER_KALI_LOGO) else "", center_w)
+        right = pad_visible(RIGHT_PANEL[i] if i < len(RIGHT_PANEL) else "", right_w)
         print(f" {left}  {center}  {right}")
 
     print(f"\n{GRAY}{'=' * 84}{RESET}")
@@ -204,6 +227,11 @@ def detect_magic_header(data: bytes) -> str:
     return "Raw / Text / Unrecognized Header"
 
 
+def is_known_compressed(data: bytes) -> bool:
+    """Formats that are legitimately high-entropy (avoid false positives)."""
+    return data.startswith((b'PK\x03\x04', b'%PDF-', b'\x89PNG\r\n\x1a\n', b'\xff\xd8\xff'))
+
+
 def hex_preview(data: bytes, max_bytes: int = 64) -> str:
     lines = []
     chunk = data[:max_bytes]
@@ -211,16 +239,25 @@ def hex_preview(data: bytes, max_bytes: int = 64) -> str:
         row = chunk[offset:offset + 16]
         hex_part = ' '.join(f"{b:02x}" for b in row).ljust(47)
         ascii_part = ''.join(chr(b) if 32 <= b < 127 else '.' for b in row)
-        lines.append(f"   {GRAY}{offset:04x}:{RESET} {CYAN}{hex_part}{RESET}  {WHITE}|{ascii_part}|"{RESET}")
+        lines.append(f"   {GRAY}{offset:04x}:{RESET} {CYAN}{hex_part}{RESET}  {WHITE}|{ascii_part}|{RESET}")
     return '\n'.join(lines) if lines else f"   {GRAY}(No bytes to display){RESET}"
 
 
 def extract_iocs(data: bytes):
+    """Return (urls, ips, base64_total, base64_samples)."""
     text_sample = data.decode('utf-8', errors='ignore')
-    urls = sorted(set(re.findall(r'https?://[^\s\'"<>()]+', text_sample)))[:5]
-    ips = sorted(set(re.findall(r'\b(?:\d{1,3}\.){3}\d{1,3}\b', text_sample)))[:5]
-    b64_blobs = re.findall(r'(?:[A-Za-z0-9+/]{40,}={0,2})', text_sample)[:3]
-    return urls, ips, b64_blobs
+
+    urls = sorted({u.rstrip('.,;') for u in re.findall(r'https?://[^\s\'"<>()]+', text_sample)})[:5]
+
+    # Only keep valid IPv4 addresses (each octet 0-255)
+    ips = set()
+    for candidate in re.findall(r'\b(?:\d{1,3}\.){3}\d{1,3}\b', text_sample):
+        if all(0 <= int(octet) <= 255 for octet in candidate.split('.')):
+            ips.add(candidate)
+    ips = sorted(ips)[:5]
+
+    b64_all = re.findall(r'[A-Za-z0-9+/]{40,}={0,2}', text_sample)
+    return urls, ips, len(b64_all), b64_all[:3]
 
 
 def analyze_file(file_path: Path):
@@ -243,7 +280,11 @@ def analyze_file(file_path: Path):
 
     # Tool 1: Hashes
     animate_scan_bar("1. Cryptographic Checksums", 0.35)
-    md5_h, sha1_h, sha256_h = get_file_hashes(file_path)
+    try:
+        md5_h, sha1_h, sha256_h = get_file_hashes(file_path)
+    except Exception as e:
+        print(f"{RED}[ERROR] Could not hash file: {e}{RESET}")
+        return
 
     # Tool 2: Magic Header
     animate_scan_bar("2. Magic-Byte Header ID", 0.35)
@@ -252,7 +293,7 @@ def analyze_file(file_path: Path):
     # Tool 3: Entropy
     animate_scan_bar("3. Shannon Entropy Analyzer", 0.35)
     entropy = calculate_entropy(sample_data)
-    if entropy > 7.2:
+    if entropy > 7.2 and not is_known_compressed(sample_data):
         findings.append(f"High Entropy ({entropy:.2f}/8.00) - Possible packed, encrypted, or compressed payload")
         risk_score += 35
 
@@ -283,7 +324,8 @@ def analyze_file(file_path: Path):
         findings.append("CRITICAL: Double-extension masquerading detected (document disguised as executable)")
         risk_score += 70
 
-    if sample_data.startswith(b'MZ') and suffix_lower not in {'.exe', '.dll', '.sys', '.scr'}:
+    pe_extensions = {'.exe', '.dll', '.sys', '.scr', '.ocx', '.cpl', '.drv', '.efi', '.mui'}
+    if sample_data.startswith(b'MZ') and suffix_lower not in pe_extensions:
         findings.append("CRITICAL: Windows PE executable header (MZ) hidden inside a non-executable extension")
         risk_score += 65
 
@@ -294,7 +336,7 @@ def analyze_file(file_path: Path):
     # Tool 6: Heuristic Pattern Scan
     animate_scan_bar("6. Heuristic Signature Scan", 0.4)
     suspicious_patterns = [
-        (rb'powershell.*-enc', "Encoded PowerShell execution command detected", 50),
+        (rb'powershell[^\r\n]{0,200}-enc', "Encoded PowerShell execution command detected", 50),
         (rb'cmd\.exe\s*/c', "Embedded Windows command shell execution string", 40),
         (rb'eval\(base64_decode', "Obfuscated script/payload decoder pattern detected", 50),
         (rb'VirtualAlloc|WriteProcessMemory|CreateRemoteThread', "Suspicious process-injection API strings", 55),
@@ -309,15 +351,15 @@ def analyze_file(file_path: Path):
 
     # Tool 7: IOC & Base64 Extractor
     animate_scan_bar("7. IOC, URL, IP & Base64 Scan", 0.35)
-    urls, ips, b64_blobs = extract_iocs(sample_data)
+    urls, ips, b64_count, _b64_samples = extract_iocs(sample_data)
     if urls:
         findings.append(f"Embedded URLs found ({len(urls)}): {', '.join(urls[:3])}")
         risk_score += 15
     if ips:
         findings.append(f"Embedded IPv4 addresses found ({len(ips)}): {', '.join(ips[:3])}")
         risk_score += 15
-    if b64_blobs:
-        findings.append(f"Long Base64 strings detected ({len(b64_blobs)} block(s) >= 40 chars)")
+    if b64_count:
+        findings.append(f"Long Base64 strings detected ({b64_count} block(s) >= 40 chars)")
         risk_score += 20
 
     # Tool 8: Permission Audit
@@ -371,16 +413,19 @@ def analyze_file(file_path: Path):
             "entropy": round(entropy, 4),
             "risk_score": risk_score,
             "hashes": {"md5": md5_h, "sha1": sha1_h, "sha256": sha256_h},
-            "iocs": {"urls": urls, "ips": ips, "base64_count": len(b64_blobs)},
+            "iocs": {"urls": urls, "ips": ips, "base64_count": b64_count},
             "findings": findings,
         }
         report_name = f"virusscanner_report_{file_path.name}.json"
-        with open(report_name, 'w', encoding='utf-8') as rf:
-            json.dump(report_data, rf, indent=2)
-        print(f"{BRIGHT_GREEN}[✓] JSON report saved to '{report_name}'.{RESET}")
+        try:
+            with open(report_name, 'w', encoding='utf-8') as rf:
+                json.dump(report_data, rf, indent=2)
+            print(f"{BRIGHT_GREEN}[✓] JSON report saved to '{report_name}'.{RESET}")
+        except Exception as e:
+            print(f"{RED}[✗] Could not save report: {e}{RESET}")
 
     # Interactive Confirmation before Deletion
-    if findings:
+    if findings and risk_score >= DELETE_PROMPT_THRESHOLD:
         print(f"\n{GRAY}{'-' * 84}{RESET}")
         confirm = input(f"{YELLOW}{BOLD}[!] Threat/Anonymous data flagged. Confirm automatic deletion of '{file_path.name}'? (y/N): {RESET}").strip().lower()
         if confirm in ('y', 'yes'):
@@ -400,14 +445,17 @@ def main():
     animate_boot()
 
     while True:
-        print(f"{CYAN}[1]{RESET} Scan a specific file (14-Tool Deep Scan + JSON Export + Auto-Delete Prompt)")
+        print(f"{CYAN}[1]{RESET} Scan a specific file (8-Tool Deep Scan + JSON Export + Auto-Delete Prompt)")
         print(f"{CYAN}[2]{RESET} Show Banner, Kali/Virus Layout & Authorization Info")
         print(f"{CYAN}[3]{RESET} Exit VirusScanner")
         choice = input(f"\n{BRIGHT_GREEN}VirusScanner@TokemekiAi:~# {RESET}").strip()
 
         if choice == '1':
             raw_path = input(f"\n{WHITE}Enter the exact path to the individual file to scan: {RESET}").strip().strip('"').strip("'")
-            target = Path(raw_path)
+            if not raw_path:
+                print(f"{YELLOW}[!] No path entered.{RESET}\n")
+                continue
+            target = Path(raw_path).expanduser()
             if not target.exists():
                 print(f"{RED}[!] Error: File not found at '{raw_path}'. Please check the path.{RESET}\n")
             elif target.is_dir():
@@ -426,6 +474,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
         print(f"\n\n{YELLOW}[!] Scan interrupted by user. Exiting safely...{RESET}")
         sys.exit(0)
