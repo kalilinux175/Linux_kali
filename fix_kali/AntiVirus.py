@@ -34,6 +34,7 @@ DARK_GREEN = '\033[32m'
 CYAN = '\033[96m'
 YELLOW = '\033[93m'
 RED = '\033[91m'
+BLUE = '\033[0;34m'
 MAGENTA = '\033[95m'
 WHITE = '\033[97m'
 GRAY = '\033[90m'
@@ -63,22 +64,32 @@ LEFT_PANEL = [
     f"{WHITE}[+] HEX-VIEWER {RESET}",
 ]
 
-CENTER_KALI_LOGO = [
-    f"{CYAN}            ..,;:ccc,.                          {RESET}",
-    f"{CYAN}          ......''';lxO.                        {RESET}",
-    f"{CYAN}.....''''..........,:ld;                        {RESET}",
-    f"{CYAN}           .';;;:::;,,.x,                       {RESET}",
-    f"{CYAN}      ..'''.            0Xxoc:,.  ...           {RESET}",
-    f"{CYAN}  ....                ,ONkc;,;cokOdc',.         {RESET}",
-    f"{CYAN} .                   OMo           ':ddo.       {RESET}",
-    f"{CYAN}                    dMc               :OO;      {RESET}",
-    f"{CYAN}                    0M.                 .:o.    {RESET}",
-    f"{CYAN}                    ;Wd                         {RESET}",
-    f"{CYAN}                     ;XO,                       {RESET}",
-    f"{CYAN}                       ,d0Odlc;,..              {RESET}",
-    f"{CYAN}                           ..',;:cdOKd,.        {RESET}",
-    f"{CYAN}                                 .,:ldkOdc'     {RESET}",
+# Kali dragon: raw art (no color codes), colored + padded below
+_KALI_RAW = [
+    "..............",
+    "            ..,;:ccc,.",
+    "          ......''';lxO.",
+    ".....''''..........,:ld;",
+    "           .';;;:::;,,.x,",
+    "      ..'''.            0Xxoc:,.  ...",
+    "  ....                ,ONkc;,;cokOdc',.",
+    " .                   OMo           ':ddo.",
+    "                    dMc               :OO;",
+    "                    0M.                 .:o.",
+    "                    ;Wd",
+    "                     ;XO,",
+    "                       ,d0Odlc;,..",
+    "                           ..',;:cdOOd::,.",
+    "                                    .:d;.':;.",
+    "                                       'd,  .'",
+    "                                         ;l   ..",
+    "                                          .o",
+    "                                            c",
+    "                                            .'",
+    "                                             .",
 ]
+_KALI_WIDTH = max(len(line) for line in _KALI_RAW)
+CENTER_KALI_LOGO = [f"{BLUE}{line.ljust(_KALI_WIDTH)}{RESET}" for line in _KALI_RAW]
 
 RIGHT_PANEL = [
     f"{BRIGHT_GREEN}     .---.     {RESET}",
@@ -124,10 +135,17 @@ def print_banner():
     right_w = max(visible_len(s) for s in RIGHT_PANEL)
     max_lines = max(len(LEFT_PANEL), len(CENTER_KALI_LOGO), len(RIGHT_PANEL))
 
+    def panel_line(panel, width, i):
+        # Vertically center a shorter panel next to the taller dragon
+        offset = (max_lines - len(panel)) // 2
+        idx = i - offset
+        text = panel[idx] if 0 <= idx < len(panel) else ""
+        return pad_visible(text, width)
+
     for i in range(max_lines):
-        left = pad_visible(LEFT_PANEL[i] if i < len(LEFT_PANEL) else "", left_w)
-        center = pad_visible(CENTER_KALI_LOGO[i] if i < len(CENTER_KALI_LOGO) else "", center_w)
-        right = pad_visible(RIGHT_PANEL[i] if i < len(RIGHT_PANEL) else "", right_w)
+        left = panel_line(LEFT_PANEL, left_w, i)
+        center = panel_line(CENTER_KALI_LOGO, center_w, i)
+        right = panel_line(RIGHT_PANEL, right_w, i)
         print(f" {left}  {center}  {right}")
 
     print(f"\n{GRAY}{'=' * 84}{RESET}")
