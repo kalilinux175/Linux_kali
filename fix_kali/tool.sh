@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Kali Linux Interactive Multi-Tool Repair & Maintenance Suite (v2)
-# Choose specific repairs or run an automated full-system fix from a menu.
+# Kali Linux Interactive Multi-Tool Repair & Maintenance Suite (v3)
+# Centered Kali Dragon ASCII Banner + 22 Comprehensive System & Display Repairs
 # ==============================================================================
 
 set -u
@@ -12,6 +12,8 @@ YELLOW='\033[1;33m'
 RED='\033[0;31m'
 BLUE='\033[0;34m'
 CYAN='\033[0;36m'
+MAGENTA='\033[0;35m'
+WHITE='\033[1;37m'
 BOLD='\033[1m'
 NC='\033[0m'
 
@@ -25,6 +27,58 @@ fi
 pause_menu() {
     echo ""
     read -rp "Press [Enter] to return to the main menu..."
+}
+
+# Center-aligned text helper
+print_centered() {
+    local text="$1"
+    local color="${2:-$CYAN}"
+    local term_width
+    term_width=$(tput cols 2>/dev/null || echo 80)
+    local clean_text
+    clean_text=$(echo -e "$text" | sed 's/\x1b\[[0-9;]*m//g')
+    local text_len=${#clean_text}
+    local pad=$(( (term_width - text_len) / 2 ))
+    (( pad < 0 )) && pad=0
+    printf "%*s" "$pad" ""
+    echo -e "${color}${text}${NC}"
+}
+
+# Centered Kali Linux Dragon ASCII Banner
+show_banner() {
+    clear
+    local dragon=(
+"..............                                     "
+"            ..,;:ccc,.                             "
+"          ......''';lxO.                           "
+".....''''..........,:ld;                           "
+"           .';;;:::;,,.x,                          "
+"      ..'''.            0Xxoc:,.  ...              "
+"  ....                ,ONkc;,;cokOdc',.            "
+" .                   OMo           ':ddo.          "
+"                    dMc               :OO;         "
+"                    0M.                 .:o.       "
+"                    ;Wd                            "
+"                     ;XO,                          "
+"                       ,d0Odlc;,..                 "
+"                           ..',;:cdOOd::,.         "
+"                                    .:d;.':;.      "
+"                                       'd,  .'     "
+"                                         ;l   ..   "
+"                                          .o       "
+"                                            c      "
+"                                            .'     "
+"                                             .     "
+    )
+    echo ""
+    for line in "${dragon[@]}"; do
+        print_centered "$line" "$BLUE"
+    done
+    print_centered "================================================================" "$CYAN"
+    print_centered "        KALI LINUX MULTI-TOOL REPAIR & FIX SUITE (v3.0)         " "$WHITE"
+    print_centered "     Display / LightDM / GDM3 / Boot / Network / APT / Tools    " "$GREEN"
+    print_centered "================================================================" "$CYAN"
+    echo ""
 }
 
 # 1. Fix APT / DPKG Locks & Interrupted Installs
@@ -94,6 +148,8 @@ fix_full_upgrade() {
 # 5. Repair NetworkManager & DNS Resolution
 fix_network_dns() {
     echo -e "\n${CYAN}--- [5] Repairing NetworkManager & DNS Resolution ---${NC}"
+    systemctl unmask NetworkManager 2>/dev/null || true
+    systemctl enable NetworkManager 2>/dev/null || true
     systemctl restart NetworkManager 2>/dev/null || true
     sleep 2
     if ! ping -c 1 -W 3 8.8.8.8 >/dev/null 2>&1; then
@@ -102,6 +158,7 @@ fix_network_dns() {
         echo -e "${GREEN}[+] IP connectivity is working.${NC}"
         if ! ping -c 1 -W 3 http.kali.org >/dev/null 2>&1; then
             echo -e "${YELLOW}[!] DNS lookup failed. Applying fallback DNS (1.1.1.1 & 8.8.8.8)...${NC}"
+            chattr -i /etc/resolv.conf 2>/dev/null || true
             printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\n" > /etc/resolv.conf
             if ping -c 1 -W 3 http.kali.org >/dev/null 2>&1; then
                 echo -e "${GREEN}[✓] DNS resolution restored.${NC}"
@@ -137,36 +194,89 @@ fix_wifi_interface() {
     echo -e "${GREEN}[✓] Wi-Fi interfaces restored to normal managed mode.${NC}"
 }
 
-# 7. Fix Desktop GUI / Display Manager & Permissions
-fix_gui_display() {
-    echo -e "\n${CYAN}--- [7] Repairing Desktop GUI & Display Manager ---${NC}"
-    echo -e "${YELLOW}[*] Reinstalling core Kali desktop & LightDM packages...${NC}"
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install --reinstall -y lightdm kali-desktop-xfce xorg
-    dpkg-reconfigure -f noninteractive lightdm
-    systemctl enable lightdm 2>/dev/null || true
-    echo -e "${GREEN}[✓] Display manager & XFCE desktop repaired. Restart lightdm or reboot to apply.${NC}"
+# 7. Fix Dark/Black Screen on Boot (Graphics Drivers, Xorg & Kernel Modeset)
+fix_dark_screen() {
+    echo -e "\n${CYAN}--- [7] Fixing Dark / Black Screen & Graphics Drivers ---${NC}"
+    echo -e "${YELLOW}[*] Reinstalling Mesa, Xorg video drivers, and firmware packages...${NC}"
+    apt-get update --fix-missing
+    DEBIAN_FRONTEND=noninteractive apt-get install --reinstall -y \
+        xorg xserver-xorg-core xserver-xorg-video-all libgl1-mesa-dri firmware-linux-free
+    echo -e "${YELLOW}[*] Removing broken Xorg configuration overrides if present...${NC}"
+    if [[ -f /etc/X11/xorg.conf ]]; then
+        mv /etc/X11/xorg.conf "/etc/X11/xorg.conf.bak.$(date +%F_%H-%M-%S)"
+        echo -e "${GREEN}[+] Backed up and cleared custom /etc/X11/xorg.conf.${NC}"
+    fi
+    echo -e "${YELLOW}[*] Ensuring graphical.target is set as default boot target...${NC}"
+    systemctl set-default graphical.target
+    update-initramfs -u -k all
+    echo -e "${GREEN}[✓] Dark screen / Xorg & graphical boot target repair completed.${NC}"
 }
 
-# 8. Fix GRUB Bootloader & Initramfs
+# 8. Fix Failed LightDM Display Manager & XFCE Desktop
+fix_lightdm() {
+    echo -e "\n${CYAN}--- [8] Repairing Failed LightDM & XFCE Desktop ---${NC}"
+    apt-get update --fix-missing
+    DEBIAN_FRONTEND=noninteractive apt-get install --reinstall -y \
+        lightdm lightdm-gtk-greeter kali-desktop-xfce xfce4-session
+    echo "/usr/sbin/lightdm" > /etc/X11/default-display-manager
+    DEBIAN_FRONTEND=noninteractive dpkg-reconfigure lightdm
+    systemctl disable gdm3 2>/dev/null || true
+    systemctl unmask lightdm 2>/dev/null || true
+    systemctl enable lightdm
+    systemctl set-default graphical.target
+    echo -e "${GREEN}[✓] LightDM & XFCE repaired and set as default display manager.${NC}"
+}
+
+# 9. Fix Failed GDM3 Display Manager & GNOME Desktop
+fix_gdm3() {
+    echo -e "\n${CYAN}--- [9] Repairing Failed GDM3 & GNOME Desktop ---${NC}"
+    apt-get update --fix-missing
+    DEBIAN_FRONTEND=noninteractive apt-get install --reinstall -y \
+        gdm3 gnome-session kali-desktop-gnome
+    echo "/usr/sbin/gdm3" > /etc/X11/default-display-manager
+    DEBIAN_FRONTEND=noninteractive dpkg-reconfigure gdm3
+    systemctl disable lightdm 2>/dev/null || true
+    systemctl unmask gdm3 2>/dev/null || true
+    systemctl enable gdm3
+    systemctl set-default graphical.target
+    echo -e "${GREEN}[✓] GDM3 & GNOME repaired and set as default display manager.${NC}"
+}
+
+# 10. Fix Login Loop & Broken User Home/Xauthority Permissions
+fix_login_loop() {
+    echo -e "\n${CYAN}--- [10] Fixing GUI Login Loop & User Permissions ---${NC}"
+    TARGET_USER="${SUDO_USER:-kali}"
+    if id "$TARGET_USER" >/dev/null 2>&1; then
+        USER_HOME=$(eval echo "~$TARGET_USER")
+        echo -e "${YELLOW}[*] Resetting ownership and removing stale .Xauthority/.ICEauthority for $TARGET_USER...${NC}"
+        rm -f "${USER_HOME}/.Xauthority" "${USER_HOME}/.ICEauthority"
+        chown -R "${TARGET_USER}:${TARGET_USER}" "$USER_HOME"
+        chmod 755 "$USER_HOME"
+        echo -e "${GREEN}[✓] Permissions and X11 session locks cleared for $TARGET_USER.${NC}"
+    else
+        echo -e "${RED}[!] Could not detect non-root user. Run with sudo from your normal user account.${NC}"
+    fi
+}
+
+# 11. Fix GRUB Bootloader & Initramfs
 fix_grub_boot() {
-    echo -e "\n${CYAN}--- [8] Updating Initramfs & GRUB Bootloader ---${NC}"
+    echo -e "\n${CYAN}--- [11] Updating Initramfs & GRUB Bootloader ---${NC}"
     update-initramfs -u -k all
     update-grub
     echo -e "${GREEN}[✓] Initramfs and GRUB configuration updated.${NC}"
 }
 
-# 9. Reinstall & Reset Core Kali Metapackages / Pentest Tools
+# 12. Reinstall & Reset Core Kali Metapackages / Pentest Tools
 fix_kali_tools() {
-    echo -e "\n${CYAN}--- [9] Repairing Core Kali Tools (kali-linux-default) ---${NC}"
+    echo -e "\n${CYAN}--- [12] Repairing Core Kali Tools (kali-linux-default) ---${NC}"
     apt-get update --fix-missing
     DEBIAN_FRONTEND=noninteractive apt-get install -y kali-linux-default
     echo -e "${GREEN}[✓] Core Kali Linux toolset verified and repaired.${NC}"
 }
 
-# 10. Install/Repair VM Guest Additions (VirtualBox / VMware / QEMU)
+# 13. Install/Repair VM Guest Additions (VirtualBox / VMware / QEMU)
 fix_vm_guest() {
-    echo -e "\n${CYAN}--- [10] Detecting Hypervisor & Repairing VM Guest Tools ---${NC}"
+    echo -e "\n${CYAN}--- [13] Detecting Hypervisor & Repairing VM Guest Tools ---${NC}"
     VIRT=$(systemd-detect-virt 2>/dev/null || echo "none")
     echo -e "${YELLOW}[*] Detected environment: $VIRT${NC}"
     apt-get update
@@ -189,9 +299,9 @@ fix_vm_guest() {
     esac
 }
 
-# 11. Fix Audio (PipeWire / PulseAudio)
+# 14. Fix Audio (PipeWire / PulseAudio)
 fix_audio() {
-    echo -e "\n${CYAN}--- [11] Repairing Audio Services (PipeWire / PulseAudio) ---${NC}"
+    echo -e "\n${CYAN}--- [14] Repairing Audio Services (PipeWire / PulseAudio) ---${NC}"
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y pipewire pipewire-pulse wireplumber alsa-utils
     TARGET_USER="${SUDO_USER:-root}"
@@ -201,18 +311,40 @@ fix_audio() {
     echo -e "${GREEN}[✓] Audio packages verified and user audio services restarted.${NC}"
 }
 
-# 12. Fix System Clock & NTP Time Sync (Prevents SSL/APT Cert Errors)
+# 15. Fix Bluetooth Stack
+fix_bluetooth() {
+    echo -e "\n${CYAN}--- [15] Repairing Bluetooth Service & Firmware ---${NC}"
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y bluetooth bluez blueman
+    rfkill unblock bluetooth 2>/dev/null || true
+    systemctl enable bluetooth
+    systemctl restart bluetooth
+    echo -e "${GREEN}[✓] Bluetooth packages installed and service restarted.${NC}"
+}
+
+# 16. Fix System Clock & NTP Time Sync (Prevents SSL/APT Cert Errors)
 fix_time_sync() {
-    echo -e "\n${CYAN}--- [12] Synchronizing System Clock & NTP ---${NC}"
+    echo -e "\n${CYAN}--- [16] Synchronizing System Clock & NTP ---${NC}"
     timedatectl set-ntp true 2>/dev/null || true
     systemctl restart systemd-timesyncd 2>/dev/null || true
     date
     echo -e "${GREEN}[✓] NTP time synchronization enabled.${NC}"
 }
 
-# 13. Disk Space Cleanup (Logs, Caches, Old Kernels)
+# 17. Fix SSH Service & Regenerate Host Keys
+fix_ssh() {
+    echo -e "\n${CYAN}--- [17] Repairing OpenSSH Server & Regenerating Host Keys ---${NC}"
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install --reinstall -y openssh-server
+    rm -f /etc/ssh/ssh_host_*
+    dpkg-reconfigure -f noninteractive openssh-server
+    systemctl restart ssh
+    echo -e "${GREEN}[✓] OpenSSH host keys regenerated and SSH service restarted.${NC}"
+}
+
+# 18. Disk Space Cleanup (Logs, Caches, Old Kernels)
 fix_disk_space() {
-    echo -e "\n${CYAN}--- [13] Cleaning Disk Space (APT Cache, Journal Logs, Thumbnails) ---${NC}"
+    echo -e "\n${CYAN}--- [18] Cleaning Disk Space (APT Cache, Journal Logs, Temp Files) ---${NC}"
     BEFORE=$(df -h / | awk 'NR==2{print $4}')
     apt-get clean
     apt-get autoremove -y
@@ -222,25 +354,29 @@ fix_disk_space() {
     echo -e "${GREEN}[✓] Cleanup complete. Free root space: $BEFORE -> $AFTER${NC}"
 }
 
-# 14. System Diagnostics & Health Report
+# 19. System Diagnostics & Health Report
 run_diagnostics() {
-    echo -e "\n${CYAN}--- [14] Kali System Diagnostics Report ---${NC}"
-    echo -e "${BOLD}OS Release:${NC} $(grep PRETTY_NAME /etc/os-release | cut -d= -f2 | tr -d '\"')"
-    echo -e "${BOLD}Kernel:${NC}     $(uname -r)"
-    echo -e "${BOLD}Hypervisor:${NC} $(systemd-detect-virt 2>/dev/null || echo 'Unknown')"
-    echo -e "${BOLD}Disk Free:${NC}  $(df -h / | awk 'NR==2{print $4 " free of " $2 " (" $5 " used)"}')"
-    echo -e "${BOLD}Memory:${NC}     $(free -h | awk '/^Mem:/{print $3 " used / " $2 " total"}')"
+    echo -e "\n${CYAN}--- [19] Kali System Diagnostics Report ---${NC}"
+    echo -e "${BOLD}OS Release:${NC}      $(grep PRETTY_NAME /etc/os-release | cut -d= -f2 | tr -d '\"')"
+    echo -e "${BOLD}Kernel:${NC}          $(uname -r)"
+    echo -e "${BOLD}Hypervisor:${NC}      $(systemd-detect-virt 2>/dev/null || echo 'Bare-metal / Unknown')"
+    echo -e "${BOLD}Display Manager:${NC} $(cat /etc/X11/default-display-manager 2>/dev/null || echo 'Not set')"
+    echo -e "${BOLD}DM Service:${NC}      LightDM=$(systemctl is-active lightdm 2>/dev/null) | GDM3=$(systemctl is-active gdm3 2>/dev/null)"
+    echo -e "${BOLD}Disk Free:${NC}       $(df -h / | awk 'NR==2{print $4 " free of " $2 " (" $5 " used)"}')"
+    echo -e "${BOLD}Memory:${NC}          $(free -h | awk '/^Mem:/{print $3 " used / " $2 " total"}')"
     echo -e "${BOLD}Active Repo:${NC}"
     grep -v '^#' /etc/apt/sources.list 2>/dev/null || echo "  Missing /etc/apt/sources.list!"
     echo -e "${BOLD}Network Interfaces:${NC}"
     ip -brief addr
     echo -e "${BOLD}DNS Servers:${NC}"
     grep '^nameserver' /etc/resolv.conf 2>/dev/null || echo "  No nameservers configured!"
+    echo -e "${BOLD}Failed Units:${NC}"
+    systemctl --failed --no-legend || echo "  None"
     echo -e "${BOLD}Broken Packages:${NC}"
     dpkg -l | grep -E '^..[^i]' || echo "  None detected."
 }
 
-# 15. Run All Core Repairs Automatically
+# 20. Run All Core Repairs Automatically
 run_all_fixes() {
     echo -e "\n${BOLD}${BLUE}=== Running All Core Repairs Automatically ===${NC}"
     fix_time_sync
@@ -250,40 +386,72 @@ run_all_fixes() {
     fix_gpg_key
     fix_full_upgrade
     fix_grub_boot
-    echo -e "\n${GREEN}[✓] All core system repairs completed! Reboot if kernel/GRUB updated.${NC}"
+    echo -e "\n${GREEN}[✓] All core system repairs completed! Reboot recommended.${NC}"
+}
+
+# 21. Restart Display Manager Immediately
+restart_display_manager() {
+    echo -e "\n${CYAN}--- [21] Restarting Active Display Manager ---${NC}"
+    DM_BIN=$(cat /etc/X11/default-display-manager 2>/dev/null || echo "")
+    if [[ "$DM_BIN" == *"gdm3"* ]]; then
+        echo -e "${YELLOW}[*] Restarting gdm3...${NC}"
+        systemctl restart gdm3
+    else
+        echo -e "${YELLOW}[*] Restarting lightdm...${NC}"
+        systemctl restart lightdm
+    fi
+}
+
+# 22. Reboot System Safely
+reboot_system() {
+    echo -e "\n${RED}[!] Are you sure you want to reboot the system now? [y/N]: ${NC}"
+    read -r confirm
+    if [[ "$confirm" =~ ^[Yy]$ ]]; then
+        echo -e "${YELLOW}[*] Syncing disks and rebooting Kali Linux...${NC}"
+        sync
+        reboot
+    else
+        echo -e "${GREEN}[*] Reboot canceled.${NC}"
+    fi
 }
 
 # Main Interactive Loop
 while true; do
-    clear
-    echo -e "${BLUE}================================================================${NC}"
-    echo -e "${BOLD}${CYAN}          KALI LINUX MULTI-TOOL REPAIR & FIX SUITE              ${NC}"
-    echo -e "${BLUE}================================================================${NC}"
-    echo -e " ${BOLD}PACKAGE & REPOSITORY REPAIRS${NC}"
-    echo -e "  ${GREEN}1)${NC} Fix Stuck APT/DPKG Locks & Broken Dependencies"
-    echo -e "  ${GREEN}2)${NC} Restore Official Kali Repository (/etc/apt/sources.list)"
-    echo -e "  ${GREEN}3)${NC} Refresh Expired Kali GPG Keyring (NO_PUBKEY / EXPKEYSIG)"
-    echo -e "  ${GREEN}4)${NC} Full System Update, Upgrade & Cleanup"
+    show_banner
+    echo -e " ${BOLD}${MAGENTA}[ PACKAGE & REPOSITORY REPAIRS ]${NC}"
+    echo -e "  ${GREEN} 1)${NC} Fix Stuck APT/DPKG Locks & Broken Dependencies"
+    echo -e "  ${GREEN} 2)${NC} Restore Official Kali Repository (/etc/apt/sources.list)"
+    echo -e "  ${GREEN} 3)${NC} Refresh Expired Kali GPG Keyring (NO_PUBKEY / EXPKEYSIG)"
+    echo -e "  ${GREEN} 4)${NC} Full System Update, Upgrade & Cleanup"
     echo -e ""
-    echo -e " ${BOLD}NETWORKING & WIRELESS${NC}"
-    echo -e "  ${GREEN}5)${NC} Repair NetworkManager & DNS Resolution"
-    echo -e "  ${GREEN}6)${NC} Reset Wi-Fi Adapter (Exit Monitor Mode / Unblock RFKILL)"
+    echo -e " ${BOLD}${MAGENTA}[ NETWORKING & WIRELESS ]${NC}"
+    echo -e "  ${GREEN} 5)${NC} Repair NetworkManager & DNS Resolution"
+    echo -e "  ${GREEN} 6)${NC} Reset Wi-Fi Adapter (Exit Monitor Mode / Unblock RFKILL)"
     echo -e ""
-    echo -e " ${BOLD}SYSTEM, BOOT, GUI & HARDWARE${NC}"
-    echo -e "  ${GREEN}7)${NC} Fix Black Screen / Desktop GUI & LightDM"
-    echo -e "  ${GREEN}8)${NC} Repair GRUB Bootloader & Update Initramfs"
-    echo -e "  ${GREEN}9)${NC} Reinstall / Repair Core Kali Tools (kali-linux-default)"
-    echo -e " ${GREEN}10)${NC} Install/Fix VM Guest Tools (VirtualBox / VMware / QEMU)"
-    echo -e " ${GREEN}11)${NC} Fix Audio Services (PipeWire / PulseAudio)"
-    echo -e " ${GREEN}12)${NC} Sync System Clock & NTP (Fixes SSL Certificate Errors)"
-    echo -e " ${GREEN}13)${NC} Free Up Disk Space (Caches, Logs, Temp Files)"
+    echo -e " ${BOLD}${MAGENTA}[ DISPLAY, DARK SCREEN & DESKTOP MANAGERS ]${NC}"
+    echo -e "  ${GREEN} 7)${NC} Fix Dark / Black Screen on Boot (Xorg, Mesa, Graphical Target)"
+    echo -e "  ${GREEN} 8)${NC} Fix Failed LightDM & XFCE Desktop (Set as Default)"
+    echo -e "  ${GREEN} 9)${NC} Fix Failed GDM3 & GNOME Desktop (Set as Default)"
+    echo -e "  ${GREEN}10)${NC} Fix GUI Login Loop & Reset .Xauthority / Home Permissions"
     echo -e ""
-    echo -e " ${BOLD}DIAGNOSTICS & AUTOMATION${NC}"
-    echo -e " ${GREEN}14)${NC} Run System Health & Error Diagnostics Report"
-    echo -e " ${YELLOW}15)${NC} RUN ALL CORE FIXES AUTOMATICALLY (1-5 + 8 + 12)"
-    echo -e "  ${RED}0)${NC} Exit"
-    echo -e "${BLUE}================================================================${NC}"
-    read -rp "Select an option [0-15]: " choice
+    echo -e " ${BOLD}${MAGENTA}[ SYSTEM, BOOT, HARDWARE & SERVICES ]${NC}"
+    echo -e "  ${GREEN}11)${NC} Repair GRUB Bootloader & Update Initramfs"
+    echo -e "  ${GREEN}12)${NC} Reinstall / Repair Core Kali Tools (kali-linux-default)"
+    echo -e "  ${GREEN}13)${NC} Install/Fix VM Guest Tools (VirtualBox / VMware / QEMU)"
+    echo -e "  ${GREEN}14)${NC} Fix Audio Services (PipeWire / PulseAudio)"
+    echo -e "  ${GREEN}15)${NC} Fix Bluetooth Service & Firmware"
+    echo -e "  ${GREEN}16)${NC} Sync System Clock & NTP (Fixes SSL Certificate Errors)"
+    echo -e "  ${GREEN}17)${NC} Fix OpenSSH Server & Regenerate Host Keys"
+    echo -e "  ${GREEN}18)${NC} Free Up Disk Space (Caches, Logs, Temp Files)"
+    echo -e ""
+    echo -e " ${BOLD}${MAGENTA}[ DIAGNOSTICS, AUTOMATION & POWER ]${NC}"
+    echo -e "  ${GREEN}19)${NC} Run Full System Health, Display & Error Diagnostics Report"
+    echo -e "  ${YELLOW}20)${NC} RUN ALL CORE FIXES AUTOMATICALLY (1-5 + 11 + 16)"
+    echo -e "  ${CYAN}21)${NC} Restart Display Manager Now (Apply LightDM/GDM3 Changes)"
+    echo -e "  ${RED}22)${NC} Reboot System Now"
+    echo -e "  ${RED} 0)${NC} Exit"
+    echo -e "${CYAN}================================================================${NC}"
+    read -rp "Select an option [0-22]: " choice
 
     case "$choice" in
         1) fix_apt_locks; pause_menu ;;
@@ -292,16 +460,23 @@ while true; do
         4) fix_full_upgrade; pause_menu ;;
         5) fix_network_dns; pause_menu ;;
         6) fix_wifi_interface; pause_menu ;;
-        7) fix_gui_display; pause_menu ;;
-        8) fix_grub_boot; pause_menu ;;
-        9) fix_kali_tools; pause_menu ;;
-        10) fix_vm_guest; pause_menu ;;
-        11) fix_audio; pause_menu ;;
-        12) fix_time_sync; pause_menu ;;
-        13) fix_disk_space; pause_menu ;;
-        14) run_diagnostics; pause_menu ;;
-        15) run_all_fixes; pause_menu ;;
+        7) fix_dark_screen; pause_menu ;;
+        8) fix_lightdm; pause_menu ;;
+        9) fix_gdm3; pause_menu ;;
+        10) fix_login_loop; pause_menu ;;
+        11) fix_grub_boot; pause_menu ;;
+        12) fix_kali_tools; pause_menu ;;
+        13) fix_vm_guest; pause_menu ;;
+        14) fix_audio; pause_menu ;;
+        15) fix_bluetooth; pause_menu ;;
+        16) fix_time_sync; pause_menu ;;
+        17) fix_ssh; pause_menu ;;
+        18) fix_disk_space; pause_menu ;;
+        19) run_diagnostics; pause_menu ;;
+        20) run_all_fixes; pause_menu ;;
+        21) restart_display_manager; pause_menu ;;
+        22) reboot_system ;;
         0) echo -e "${GREEN}Exiting Kali Repair Suite.${NC}"; exit 0 ;;
-        *) echo -e "${RED}[!] Invalid option. Choose a number between 0 and 15.${NC}"; sleep 1 ;;
+        *) echo -e "${RED}[!] Invalid option. Choose a number between 0 and 22.${NC}"; sleep 1 ;;
     esac
 done
