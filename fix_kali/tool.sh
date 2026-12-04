@@ -1,7 +1,13 @@
+
+
+
+SH icon
+kali_fix-v5
 #!/usr/bin/env bash
 # ==============================================================================
-# Kali Linux Interactive Multi-Tool Repair & Maintenance Suite (v4)
-# 3-Column TUI Layout: Left Tools | Center Kali Dragon Logo | Right Tools
+# Kali Linux Interactive Multi-Tool Repair & Maintenance Suite (v5)
+# Description: Interactive 3-Column TUI System & Display Repair Console
+# Made By: Elijah Atienza | CEO of tokemekiAi
 # ==============================================================================
 
 set -u
@@ -65,7 +71,8 @@ show_dashboard() {
     term_w=$(tput cols 2>/dev/null || echo 135)
 
     echo -e "${CYAN}=======================================================================================================================================${NC}"
-    echo -e "${BOLD}${WHITE}                                   KALI LINUX MULTI-TOOL REPAIR & MAINTENANCE SUITE (v4.0)                                             ${NC}"
+    echo -e "${BOLD}${WHITE}                                   KALI LINUX MULTI-TOOL REPAIR & MAINTENANCE SUITE (v5.0)                                             ${NC}"
+    echo -e "${BOLD}${YELLOW}                          Made by Elijah Atienza — The CEO of tokemekiAi | All-in-One System Recovery                                  ${NC}"
     echo -e "${CYAN}=======================================================================================================================================${NC}"
 
     if (( term_w < 130 )); then
@@ -118,7 +125,7 @@ show_dashboard() {
         "${BLUE}                                          .${NC}"
         "${BOLD}${CYAN}             K A L I   L I N U X           ${NC}"
         "${WHITE}          SYSTEM RECOVERY CONSOLE          ${NC}"
-        "${GREEN}           [ ROOT MODE ACTIVE ]            ${NC}"
+        "${YELLOW}      Elijah Atienza | CEO of tokemekiAi   ${NC}"
     )
 
     local R=(
@@ -150,6 +157,9 @@ show_dashboard() {
         print_tui_row "${L[$i]}" "${C[$i]}" "${R[$i]}"
     done
 
+    echo -e "${CYAN}=======================================================================================================================================${NC}"
+    echo -e "${WHITE} Description:${NC} Interactive Kali Linux repair suite for APT, DNS, Wi-Fi, LightDM/GDM3, dark screen, GRUB & services."
+    echo -e "${YELLOW} Author:${NC}      Made by Elijah Atienza — The CEO of tokemekiAi"
     echo -e "${CYAN}=======================================================================================================================================${NC}"
 }
 
@@ -515,7 +525,8 @@ while true; do
         20) run_all_fixes; pause_menu ;;
         21) restart_display_manager; pause_menu ;;
         22) reboot_system ;;
-        0) echo -e "${GREEN}Exiting Kali Repair Suite.${NC}"; exit 0 ;;
+        0) echo -e "${GREEN}Exiting Kali Repair Suite (Made by Elijah Atienza - CEO of tokemekiAi).${NC}"; exit 0 ;;
         *) echo -e "${RED}[!] Invalid option. Choose a number between 0 and 22.${NC}"; sleep 1 ;;
     esac
 done
+Analyzing
