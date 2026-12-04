@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Kali Linux Interactive Multi-Tool Repair & Maintenance Suite (v3)
-# Centered Kali Dragon ASCII Banner + 22 Comprehensive System & Display Repairs
+# Kali Linux Interactive Multi-Tool Repair & Maintenance Suite (v4)
+# 3-Column TUI Layout: Left Tools | Center Kali Dragon Logo | Right Tools
 # ==============================================================================
 
 set -u
@@ -29,56 +29,128 @@ pause_menu() {
     read -rp "Press [Enter] to return to the main menu..."
 }
 
-# Center-aligned text helper
-print_centered() {
-    local text="$1"
-    local color="${2:-$CYAN}"
-    local term_width
-    term_width=$(tput cols 2>/dev/null || echo 80)
-    local clean_text
-    clean_text=$(echo -e "$text" | sed 's/\x1b\[[0-9;]*m//g')
-    local text_len=${#clean_text}
-    local pad=$(( (term_width - text_len) / 2 ))
-    (( pad < 0 )) && pad=0
-    printf "%*s" "$pad" ""
-    echo -e "${color}${text}${NC}"
+# Print a formatted row: [Left Column (42)] | [Center Dragon (43)] | [Right Column (44)]
+print_tui_row() {
+    local left_raw="$1"
+    local center_raw="$2"
+    local right_raw="$3"
+
+    local left_w=42
+    local center_w=43
+    local right_w=44
+
+    local left_plain center_plain right_plain
+    left_plain=$(echo -e "$left_raw" | sed 's/\x1b\[[0-9;]*m//g')
+    center_plain=$(echo -e "$center_raw" | sed 's/\x1b\[[0-9;]*m//g')
+    right_plain=$(echo -e "$right_raw" | sed 's/\x1b\[[0-9;]*m//g')
+
+    local left_pad=$(( left_w - ${#left_plain} ))
+    local center_pad=$(( center_w - ${#center_plain} ))
+    local right_pad=$(( right_w - ${#right_plain} ))
+
+    (( left_pad < 0 )) && left_pad=0
+    (( center_pad < 0 )) && center_pad=0
+    (( right_pad < 0 )) && right_pad=0
+
+    printf "%b%*s ${CYAN}│${NC} %b%*s ${CYAN}│${NC} %b%*s\n" \
+        "$left_raw" "$left_pad" "" \
+        "$center_raw" "$center_pad" "" \
+        "$right_raw" "$right_pad" ""
 }
 
-# Centered Kali Linux Dragon ASCII Banner
-show_banner() {
+# Render 3-Column Layout with Tools on Both Sides & Kali Dragon in the Center
+show_dashboard() {
     clear
-    local dragon=(
-"..............                                     "
-"            ..,;:ccc,.                             "
-"          ......''';lxO.                           "
-".....''''..........,:ld;                           "
-"           .';;;:::;,,.x,                          "
-"      ..'''.            0Xxoc:,.  ...              "
-"  ....                ,ONkc;,;cokOdc',.            "
-" .                   OMo           ':ddo.          "
-"                    dMc               :OO;         "
-"                    0M.                 .:o.       "
-"                    ;Wd                            "
-"                     ;XO,                          "
-"                       ,d0Odlc;,..                 "
-"                           ..',;:cdOOd::,.         "
-"                                    .:d;.':;.      "
-"                                       'd,  .'     "
-"                                         ;l   ..   "
-"                                          .o       "
-"                                            c      "
-"                                            .'     "
-"                                             .     "
+    local term_w
+    term_w=$(tput cols 2>/dev/null || echo 135)
+
+    echo -e "${CYAN}=======================================================================================================================================${NC}"
+    echo -e "${BOLD}${WHITE}                                   KALI LINUX MULTI-TOOL REPAIR & MAINTENANCE SUITE (v4.0)                                             ${NC}"
+    echo -e "${CYAN}=======================================================================================================================================${NC}"
+
+    if (( term_w < 130 )); then
+        echo -e "${YELLOW}[Tip] Maximize your terminal window (>=135 cols) for the cleanest 3-column side-by-side view.${NC}"
+    fi
+
+    # 21 rows matching the 21 lines of the Kali Dragon ASCII art
+    local L=(
+        "${BOLD}${MAGENTA}[ PACKAGE & REPOSITORY REPAIRS ]${NC}"
+        "${GREEN} 1)${NC} Fix Stuck APT/DPKG Locks & Deps"
+        "${GREEN} 2)${NC} Restore Official Kali sources.list"
+        "${GREEN} 3)${NC} Refresh Expired Kali GPG Keyring"
+        "${GREEN} 4)${NC} Full System Update & Upgrade"
+        ""
+        "${BOLD}${MAGENTA}[ NETWORKING & WIRELESS ]${NC}"
+        "${GREEN} 5)${NC} Repair NetworkManager & DNS"
+        "${GREEN} 6)${NC} Reset Wi-Fi (Exit Monitor/RFKILL)"
+        ""
+        "${BOLD}${MAGENTA}[ DISPLAY & DESKTOP MANAGERS ]${NC}"
+        "${GREEN} 7)${NC} Fix Dark / Black Screen (Xorg/Mesa)"
+        "${GREEN} 8)${NC} Fix Failed LightDM & XFCE Desktop"
+        "${GREEN} 9)${NC} Fix Failed GDM3 & GNOME Desktop"
+        "${GREEN}10)${NC} Fix Login Loop (.Xauthority/Perms)"
+        ""
+        "${BOLD}${MAGENTA}[ BOOT & CORE TOOLSET ]${NC}"
+        "${GREEN}11)${NC} Repair GRUB & Update Initramfs"
+        "${GREEN}12)${NC} Reinstall kali-linux-default Tools"
+        ""
+        ""
     )
-    echo ""
-    for line in "${dragon[@]}"; do
-        print_centered "$line" "$BLUE"
+
+    local C=(
+        "${BLUE}..............                             ${NC}"
+        "${BLUE}            ..,;:ccc,.                     ${NC}"
+        "${BLUE}          ......''';lxO.                   ${NC}"
+        "${BLUE}.....''''..........,:ld;                   ${NC}"
+        "${BLUE}           .';;;:::;,,.x,                  ${NC}"
+        "${BLUE}      ..'''.            0Xxoc:,.  ...      ${NC}"
+        "${BLUE}  ....                ,ONkc;,;cokOdc',.    ${NC}"
+        "${BLUE} .                   OMo           ':ddo.  ${NC}"
+        "${BLUE}                    dMc               :OO; ${NC}"
+        "${BLUE}                    0M.                 .:o${NC}"
+        "${BLUE}                    ;Wd                    ${NC}"
+        "${BLUE}                     ;XO,                  ${NC}"
+        "${BLUE}                       ,d0Odlc;,..         ${NC}"
+        "${BLUE}                           ..',;:cdOOd::,. ${NC}"
+        "${BLUE}                                    .:d;.':${NC}"
+        "${BLUE}                                       'd, ${NC}"
+        "${BLUE}                                         ;l${NC}"
+        "${BLUE}                                          .${NC}"
+        "${BOLD}${CYAN}             K A L I   L I N U X           ${NC}"
+        "${WHITE}          SYSTEM RECOVERY CONSOLE          ${NC}"
+        "${GREEN}           [ ROOT MODE ACTIVE ]            ${NC}"
+    )
+
+    local R=(
+        "${BOLD}${MAGENTA}[ SYSTEM, HARDWARE & SERVICES ]${NC}"
+        "${GREEN}13)${NC} Install/Fix VM Guest Additions"
+        "${GREEN}14)${NC} Fix Audio (PipeWire / PulseAudio)"
+        "${GREEN}15)${NC} Fix Bluetooth Service & Firmware"
+        "${GREEN}16)${NC} Sync System Clock & NTP (SSL Fix)"
+        "${GREEN}17)${NC} Fix OpenSSH & Regenerate Host Keys"
+        "${GREEN}18)${NC} Free Up Disk Space (Cache & Logs)"
+        ""
+        "${BOLD}${MAGENTA}[ DIAGNOSTICS & AUTOMATION ]${NC}"
+        "${GREEN}19)${NC} Full System & Display Diagnostics"
+        "${YELLOW}20)${NC} RUN ALL CORE FIXES AUTOMATICALLY"
+        ""
+        "${BOLD}${MAGENTA}[ DISPLAY & POWER CONTROLS ]${NC}"
+        "${CYAN}21)${NC} Restart Display Manager Now"
+        "${RED}22)${NC} Reboot System Now"
+        "${RED} 0)${NC} Exit Suite"
+        ""
+        ""
+        ""
+        ""
+        ""
+        ""
+    )
+
+    for i in "${!C[@]}"; do
+        print_tui_row "${L[$i]}" "${C[$i]}" "${R[$i]}"
     done
-    print_centered "================================================================" "$CYAN"
-    print_centered "        KALI LINUX MULTI-TOOL REPAIR & FIX SUITE (v3.0)         " "$WHITE"
-    print_centered "     Display / LightDM / GDM3 / Boot / Network / APT / Tools    " "$GREEN"
-    print_centered "================================================================" "$CYAN"
-    echo ""
+
+    echo -e "${CYAN}=======================================================================================================================================${NC}"
 }
 
 # 1. Fix APT / DPKG Locks & Interrupted Installs
@@ -417,40 +489,7 @@ reboot_system() {
 
 # Main Interactive Loop
 while true; do
-    show_banner
-    echo -e " ${BOLD}${MAGENTA}[ PACKAGE & REPOSITORY REPAIRS ]${NC}"
-    echo -e "  ${GREEN} 1)${NC} Fix Stuck APT/DPKG Locks & Broken Dependencies"
-    echo -e "  ${GREEN} 2)${NC} Restore Official Kali Repository (/etc/apt/sources.list)"
-    echo -e "  ${GREEN} 3)${NC} Refresh Expired Kali GPG Keyring (NO_PUBKEY / EXPKEYSIG)"
-    echo -e "  ${GREEN} 4)${NC} Full System Update, Upgrade & Cleanup"
-    echo -e ""
-    echo -e " ${BOLD}${MAGENTA}[ NETWORKING & WIRELESS ]${NC}"
-    echo -e "  ${GREEN} 5)${NC} Repair NetworkManager & DNS Resolution"
-    echo -e "  ${GREEN} 6)${NC} Reset Wi-Fi Adapter (Exit Monitor Mode / Unblock RFKILL)"
-    echo -e ""
-    echo -e " ${BOLD}${MAGENTA}[ DISPLAY, DARK SCREEN & DESKTOP MANAGERS ]${NC}"
-    echo -e "  ${GREEN} 7)${NC} Fix Dark / Black Screen on Boot (Xorg, Mesa, Graphical Target)"
-    echo -e "  ${GREEN} 8)${NC} Fix Failed LightDM & XFCE Desktop (Set as Default)"
-    echo -e "  ${GREEN} 9)${NC} Fix Failed GDM3 & GNOME Desktop (Set as Default)"
-    echo -e "  ${GREEN}10)${NC} Fix GUI Login Loop & Reset .Xauthority / Home Permissions"
-    echo -e ""
-    echo -e " ${BOLD}${MAGENTA}[ SYSTEM, BOOT, HARDWARE & SERVICES ]${NC}"
-    echo -e "  ${GREEN}11)${NC} Repair GRUB Bootloader & Update Initramfs"
-    echo -e "  ${GREEN}12)${NC} Reinstall / Repair Core Kali Tools (kali-linux-default)"
-    echo -e "  ${GREEN}13)${NC} Install/Fix VM Guest Tools (VirtualBox / VMware / QEMU)"
-    echo -e "  ${GREEN}14)${NC} Fix Audio Services (PipeWire / PulseAudio)"
-    echo -e "  ${GREEN}15)${NC} Fix Bluetooth Service & Firmware"
-    echo -e "  ${GREEN}16)${NC} Sync System Clock & NTP (Fixes SSL Certificate Errors)"
-    echo -e "  ${GREEN}17)${NC} Fix OpenSSH Server & Regenerate Host Keys"
-    echo -e "  ${GREEN}18)${NC} Free Up Disk Space (Caches, Logs, Temp Files)"
-    echo -e ""
-    echo -e " ${BOLD}${MAGENTA}[ DIAGNOSTICS, AUTOMATION & POWER ]${NC}"
-    echo -e "  ${GREEN}19)${NC} Run Full System Health, Display & Error Diagnostics Report"
-    echo -e "  ${YELLOW}20)${NC} RUN ALL CORE FIXES AUTOMATICALLY (1-5 + 11 + 16)"
-    echo -e "  ${CYAN}21)${NC} Restart Display Manager Now (Apply LightDM/GDM3 Changes)"
-    echo -e "  ${RED}22)${NC} Reboot System Now"
-    echo -e "  ${RED} 0)${NC} Exit"
-    echo -e "${CYAN}================================================================${NC}"
+    show_dashboard
     read -rp "Select an option [0-22]: " choice
 
     case "$choice" in
