@@ -95,7 +95,7 @@ show_dashboard() {
         "${BLUE}                    0M.                 .:o.       ${NC}"
         "${BLUE}                    ;Wd                            ${NC}"
         "${BLUE}                     ;XO,                          ${NC}"
-        "${BLUE}                       ,d0Odlc;,..                 {NC}"
+        "${BLUE}                       ,d0Odlc;,..                 ${NC}"
         "${BLUE}                           ..',;:cdOOd::,.         ${NC}"
         "${BLUE}                                    .:d;.':;.      ${NC}"
         "${BLUE}                                       'd,  .'     ${NC}"
