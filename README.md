@@ -9,7 +9,9 @@
 </p>
 
 ---
-
+<p align="center">
+  <img src="assets/banner.png" width="100%" alt="THE SHADOW">
+</p>
 ## About The Project
 
 **THE SHADOW** is a Python-based OSINT (Open Source Intelligence) toolkit designed to collect and analyze publicly available information through a clean, Arch Linux-inspired terminal interface.
