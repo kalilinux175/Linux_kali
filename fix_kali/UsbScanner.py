@@ -19,6 +19,7 @@ try:
     from rich.table import Table
     from rich.columns import Columns
     from rich.align import Align
+    from rich.text import Text
     from rich.prompt import Prompt, Confirm
     from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn
     from rich import box
@@ -31,6 +32,34 @@ console = Console()
 APP_NAME = "USB SCANNER"
 APP_VERSION = "1.0.0.1"
 
+BLUE = "\033[0;34m"
+CYAN = "\033[0;36m"
+NC = "\033[0m"
+
+KALI_DRAGON = [
+    f"{BLUE}..............                                     {NC}",
+    f"{BLUE}            ..,;:ccc,.                             {NC}",
+    f"{BLUE}          ......''';lxO.                           {NC}",
+    f"{BLUE}.....''''..........,:ld;                           {NC}",
+    f"{BLUE}           .';;;:::;,,.x,                          {NC}",
+    f"{BLUE}      ..'''.            0Xxoc:,.  ...              {NC}",
+    f"{BLUE}  ....                ,ONkc;,;cokOdc',.            {NC}",
+    f"{BLUE} .                   OMo           ':ddo.          {NC}",
+    f"{BLUE}                    dMc               :OO;         {NC}",
+    f"{BLUE}                    0M.                 .:o.       {NC}",
+    f"{BLUE}                    ;Wd                            {NC}",
+    f"{BLUE}                     ;XO,                          {NC}",
+    f"{BLUE}                       ,d0Odlc;,..                 {NC}",
+    f"{BLUE}                           ..',;:cdOOd::,.         {NC}",
+    f"{BLUE}                                    .:d;.':;.      {NC}",
+    f"{BLUE}                                       'd,  .'     {NC}",
+    f"{BLUE}                                         ;l   ..   {NC}",
+    f"{BLUE}                                          .o       {NC}",
+    f"{BLUE}                                            c      {NC}",
+    f"{BLUE}                                            .'     {NC}",
+    f"{BLUE}                                             .     {NC}",
+]
+
 COMMUNITY_LINKS = {
     "Facebook Group": "https://www.facebook.com/groups/1838033610428997 (The Shadow Group)",
     "Facebook Profile": "https://www.facebook.com/groups/1838033610428997/user/61597279555344",
@@ -38,24 +67,6 @@ COMMUNITY_LINKS = {
     "TikTok": "https://www.tiktok.com/@theshadow.exe175",
     "GitHub": "https://github.com/kalilinux175",
 }
-
-KALI_DRAGON_ART = r"""[bold cyan]            ..,;:ccc,.                          
-          ......''';lxO.                        
-.....''''..........,:ld;                        
-           .';;;:::;,,.x,                       
-      ..'''.            0Xxoc:,.  ...           
-  ....                ,ONkc;,;cokOdc',.         
- .                   OMo           ':ddo.       
-                    dMc               :OO;      
-                    0M.                 .:o.    
-                    ;Wd                         
-                     ;XO,                       
-                       ,d0Odlc;,..              
-                           ..',;:cdOKd,.        
-                                 .,:ldkOdc'     [/bold cyan]
-[bold white]          KALI LINUX // SHADOW CORE[/bold white]
-[bold red]       USB SCANNER v1.0.0.1 (20 TOOLS)[/bold red]
-"""
 
 TOOLS_LEFT = [
     ("01", "Quick USB Format (FAT32)", "Clean & reformat USB to FAT32"),
@@ -641,9 +652,16 @@ def render_dashboard() -> None:
     )
     console.print(header)
 
+    dragon_renderable = Text.from_ansi("\n".join(KALI_DRAGON))
+    footer_label = Text.from_ansi(
+        f"\n{CYAN}        KALI LINUX // SHADOW CORE{NC}\n"
+        f"\033[0;31m     USB SCANNER v1.0.0.1 (20 TOOLS){NC}"
+    )
+    center_content = Text.assemble(dragon_renderable, footer_label)
+
     left_panel = build_tool_table("USB WIPE & SCAN (01–10)", TOOLS_LEFT, "cyan")
     center_panel = Panel(
-        Align.center(KALI_DRAGON_ART, vertical="middle"),
+        Align.center(center_content, vertical="middle"),
         title="[bold cyan]CENTER CORE[/bold cyan]",
         border_style="bold cyan",
         box=box.ROUNDED,
