@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
 """
-Kali Linux Recovery & Defensive Audit Workbench (Python Web Server)
+Kali Linux Recovery, Antivirus & Defensive Audit Workbench (Python Web Server)
 
-Serves an interactive single-page recovery & defensive audit console with:
+Fixes syntax/escaping bugs in earlier drafts, adds an Antivirus & Malware Scanner
+tool (ClamAV / rkhunter / chkrootkit) + safe local scan runner on /api/scan,
+and keeps:
 - Kali dragon emblem in the center
-- Recovery & audit tools arranged on the left and right sides
+- Recovery & audit tools on the left and right sides
 - Live date & time, current location, and IP address in the top-right corner
 - Live text recoloring via color picker and preset swatches
-- Local /api/telemetry endpoint returning live server time, local/client IP, and location
 """
 
 import datetime
+import html
 import http.server
 import json
 import os
+import shutil
 import socket
 import socketserver
+import subprocess
 import sys
 import urllib.parse
 
@@ -37,20 +41,94 @@ def detect_local_ip() -> str:
             return "127.0.0.1"
 
 
+def run_safe_antivirus_check(target_path: str) -> dict:
+    """Run a quick, non-destructive ClamAV / tool availability check on a safe target."""
+    resolved = os.path.abspath(target_path or os.getcwd())
+    # Block scanning sensitive system directories via the web UI
+    forbidden_prefixes = ("/etc", "/root", "/boot", "/proc", "/sys", "/dev")
+    if resolved == "/" or any(resolved == p or resolved.startswith(p + "/") for p in forbidden_prefixes):
+        return {
+            "ok": False,
+            "target": resolved,
+            "summary": "Blocked: pick a user or project directory instead of a protected system path.",
+            "output": "",
+        }
+
+    if not os.path.exists(resolved):
+        return {
+            "ok": False,
+            "target": resolved,
+            "summary": "Target path does not exist.",
+            "output": "",
+        }
+
+    clamscan = shutil.which("clamscan")
+    if clamscan:
+        try:
+            proc = subprocess.run(
+                [clamscan, "-r", "--infected", resolved],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            combined = (proc.stdout + "\n" + proc.stderr).strip()
+            return {
+                "ok": proc.returncode in (0, 1),
+                "target": resolved,
+                "summary": "ClamAV scan finished (0 = clean, 1 = threats found).",
+                "output": combined[-2500:] if combined else "No output returned.",
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "target": resolved,
+                "summary": f"ClamAV execution error: {exc}",
+                "output": "",
+            }
+
+    # Fallback when clamscan is not installed: count files & check executable permissions
+    file_count = 0
+    exec_files = []
+    for root_dir, _, files in os.walk(resolved):
+        for fname in files:
+            file_count += 1
+            fpath = os.path.join(root_dir, fname)
+            if os.access(fpath, os.X_OK) and len(exec_files) < 15:
+                exec_files.append(fpath)
+            if file_count >= 500:
+                break
+        if file_count >= 500:
+            break
+
+    lines = [
+        "clamscan not installed. Install with: sudo apt update && sudo apt install -y clamav clamav-daemon",
+        f"Inspected up to 500 files under: {resolved}",
+        f"Total files counted: {file_count}",
+        f"Executable files sample ({len(exec_files)}): " + (", ".join(exec_files) if exec_files else "none"),
+    ]
+    return {
+        "ok": True,
+        "target": resolved,
+        "summary": "Static file inventory completed (ClamAV not installed).",
+        "output": "\n".join(lines),
+    }
+
+
 HTML_PAGE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kali Linux Recovery & Audit Workbench</title>
+  <title>Kali Linux Recovery, Antivirus & Audit Workbench</title>
   <style>
     :root {
       --accent: #38bdf8;
       --text-primary: #e2e8f0;
       --text-muted: #94a3b8;
       --bg-dark: #070b14;
-      --panel-bg: rgba(13, 20, 36, 0.86);
-      --panel-border: rgba(148, 163, 184, 0.22);
+      --panel-bg: rgba(13, 20, 36, 0.88);
+      --panel-border: rgba(148, 163, 184, 0.24);
     }
 
     * {
@@ -62,7 +140,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     body {
       min-height: 100vh;
       background:
-        radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.13), transparent 55%),
+        radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.14), transparent 55%),
         radial-gradient(circle at 15% 15%, rgba(139, 92, 246, 0.10), transparent 45%),
         var(--bg-dark);
       color: var(--text-primary);
@@ -72,7 +150,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
       overflow-x: hidden;
     }
 
-    /* Top Header & Top-Right Telemetry */
     .top-bar {
       display: flex;
       flex-wrap: wrap;
@@ -81,7 +158,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       gap: 1rem;
       padding: 1rem 1.5rem;
       border-bottom: 1px solid var(--panel-border);
-      background: rgba(8, 13, 25, 0.85);
+      background: rgba(8, 13, 25, 0.88);
       backdrop-filter: blur(10px);
     }
 
@@ -138,8 +215,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
 
     .ip-input {
-      width: 112px;
-      background: rgba(15, 23, 42, 0.9);
+      width: 116px;
+      background: rgba(15, 23, 42, 0.92);
       border: 1px solid var(--panel-border);
       border-radius: 5px;
       color: var(--accent);
@@ -195,11 +272,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
       cursor: pointer;
     }
 
-    /* Main 3-Column Layout: Left Tools | Center Kali Logo | Right Tools */
     .workbench-grid {
       flex: 1;
       display: grid;
-      grid-template-columns: minmax(270px, 1fr) minmax(300px, 1.15fr) minmax(270px, 1fr);
+      grid-template-columns: minmax(270px, 1fr) minmax(320px, 1.15fr) minmax(270px, 1fr);
       gap: 1.25rem;
       padding: 1.25rem 1.5rem 2rem;
       align-items: start;
@@ -279,7 +355,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       align-items: center;
       justify-content: space-between;
       gap: 0.4rem;
-      background: rgba(2, 6, 23, 0.85);
+      background: rgba(2, 6, 23, 0.88);
       border: 1px solid rgba(148, 163, 184, 0.18);
       border-radius: 7px;
       padding: 0.4rem 0.55rem;
@@ -291,12 +367,14 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
     .tool-actions {
       display: flex;
+      flex-wrap: wrap;
       gap: 0.4rem;
       margin-top: 0.55rem;
     }
 
     .action-btn {
       flex: 1;
+      min-width: 90px;
       background: rgba(56, 189, 248, 0.12);
       border: 1px solid rgba(56, 189, 248, 0.38);
       color: var(--text-primary);
@@ -312,7 +390,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
       color: var(--accent);
     }
 
-    /* Center Kali Emblem & Inspector */
     .center-stage {
       display: flex;
       flex-direction: column;
@@ -331,7 +408,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       border-radius: 50%;
       display: grid;
       place-items: center;
-      background: radial-gradient(circle, rgba(56, 189, 248, 0.18), rgba(15, 23, 42, 0.9) 72%);
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.18), rgba(15, 23, 42, 0.92) 72%);
       border: 2px solid var(--accent);
       box-shadow: 0 0 32px rgba(56, 189, 248, 0.22);
     }
@@ -352,7 +429,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .inspector-panel {
       width: 100%;
       text-align: left;
-      background: rgba(2, 6, 23, 0.85);
+      background: rgba(2, 6, 23, 0.88);
       border: 1px solid var(--panel-border);
       border-radius: 12px;
       padding: 0.9rem 1rem;
@@ -390,9 +467,41 @@ HTML_PAGE = r"""<!DOCTYPE html>
       word-break: break-all;
     }
 
+    .scan-box {
+      margin-top: 0.65rem;
+      display: flex;
+      gap: 0.4rem;
+    }
+
+    .scan-input {
+      flex: 1;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--panel-border);
+      border-radius: 7px;
+      color: var(--text-primary);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.75rem;
+      padding: 0.35rem 0.55rem;
+    }
+
+    .output-log {
+      margin-top: 0.55rem;
+      background: rgba(2, 6, 23, 0.95);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 8px;
+      padding: 0.5rem 0.65rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.73rem;
+      color: var(--accent);
+      white-space: pre-wrap;
+      max-height: 160px;
+      overflow-y: auto;
+    }
+
     .status-toast {
       font-size: 0.75rem;
       color: var(--accent);
+      margin-top: 0.45rem;
       min-height: 1.1rem;
     }
   </style>
@@ -400,8 +509,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
   <header class="top-bar">
     <div class="brand-title">
-      <h1>KALI LINUX RECOVERY &amp; AUDIT WORKBENCH</h1>
-      <p>Authorized system recovery, hash/account inventory, filesystem &amp; boot repair commands</p>
+      <h1>KALI LINUX RECOVERY, ANTIVIRUS &amp; AUDIT WORKBENCH</h1>
+      <p>Authorized system recovery, antivirus scanning, hash/account audit &amp; disk repair</p>
     </div>
 
     <div class="top-right-hud">
@@ -439,16 +548,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
   </header>
 
   <main class="workbench-grid">
-    <!-- LEFT COLUMN: Credential, User & Hash Recovery Tools -->
-    <section class="side-column" aria-label="Left Recovery Tools">
-      <h2 class="column-heading">Accounts, Hashes &amp; Boot Recovery</h2>
+    <section class="side-column" aria-label="Left Recovery and Antivirus Tools">
+      <h2 class="column-heading">Antivirus, Accounts &amp; Boot</h2>
       <div id="leftToolsList"></div>
     </section>
 
-    <!-- CENTER COLUMN: Kali Logo & Command Inspector -->
     <section class="center-stage" aria-label="Kali Emblem and Tool Inspector">
       <div class="kali-emblem-wrap" title="Kali Linux Emblem">
-        <!-- Stylized Kali Dragon Emblem SVG -->
         <svg viewBox="0 0 120 120" width="128" height="128" role="img" aria-label="Kali Dragon Logo">
           <defs>
             <linearGradient id="kaliGrad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -467,29 +573,35 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
       <h2 class="center-title">Kali Recovery Hub</h2>
       <p class="center-sub">
-        Select any recovery or audit tool on the left or right to inspect usage notes, copy exact commands, or test offline simulation output.
+        Select any antivirus, recovery, or audit tool on either side to inspect commands, run a safe folder check, or recolor text.
       </p>
 
       <div class="inspector-panel">
         <div class="inspector-top">
-          <span id="inspectorTitle" class="inspector-title">Shadow &amp; Passwd Hash Export</span>
+          <span id="inspectorTitle" class="inspector-title">ClamAV Antivirus &amp; Signature Scan</span>
           <button id="copyInspectorBtn" class="mini-btn" type="button">Copy Command</button>
         </div>
         <p id="inspectorBody" class="inspector-body">
-          Exports local accounts from /etc/passwd and password hash fields from /etc/shadow on authorized systems for offline strength auditing.
+          Update ClamAV malware signatures with freshclam and scan directories or mounted partitions for known threats.
         </p>
-        <div id="inspectorCmd" class="inspector-cmd">sudo awk -F: '($2 != "*" && $2 != "!") {print $1":"$2}' /etc/shadow</div>
+        <div id="inspectorCmd" class="inspector-cmd">sudo freshclam && sudo clamscan -r --infected /home</div>
+
+        <div class="scan-box">
+          <input id="scanPathInput" class="scan-input" type="text" value="." aria-label="Folder path to scan" />
+          <button id="runAvScanBtn" class="mini-btn" type="button">Run AV Check</button>
+        </div>
+
         <div class="tool-actions">
-          <button id="simulateBtn" class="action-btn" type="button">Preview Safe Output</button>
+          <button id="simulateBtn" class="action-btn" type="button">Preview Output</button>
           <button id="recolorAllBtn" class="action-btn" type="button">Cycle Text Color</button>
         </div>
+        <div id="outputLog" class="output-log">Ready. Click "Run AV Check" to scan a safe folder or "Preview Output" for sample output.</div>
         <div id="statusToast" class="status-toast"></div>
       </div>
     </section>
 
-    <!-- RIGHT COLUMN: Filesystem, Partition, Network & Forensic Tools -->
-    <section class="side-column" aria-label="Right Recovery Tools">
-      <h2 class="column-heading">Disk, Filesystem &amp; Forensic Tools</h2>
+    <section class="side-column" aria-label="Right Disk and Forensic Tools">
+      <h2 class="column-heading">Disk, Filesystem &amp; Forensic</h2>
       <div id="rightToolsList"></div>
     </section>
   </main>
@@ -497,53 +609,52 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <script>
     const LEFT_TOOLS = [
       {
+        id: "clamav-scan",
+        name: "ClamAV Antivirus & Signature Scan",
+        tag: "Antivirus",
+        desc: "Update virus definitions with freshclam and scan files or mounted disks for malware signatures.",
+        cmd: "sudo freshclam && sudo clamscan -r --infected /home",
+        preview: "[AV] ClamAV database up to date | 0 infected files found in /home"
+      },
+      {
+        id: "rootkit-audit",
+        name: "Rootkit & Integrity Check (rkhunter)",
+        tag: "Antivirus",
+        desc: "Check binaries, hidden files, and system startup hooks for rootkit indicators using rkhunter.",
+        cmd: "sudo rkhunter --update && sudo rkhunter --check --skip-keypress",
+        preview: "[RKHUNTER] System checks complete: 0 rootkit warnings detected"
+      },
+      {
         id: "shadow-export",
         name: "Shadow & Passwd Hash Audit",
         tag: "Credentials",
-        desc: "List active local user accounts and inspect /etc/shadow hash entries ($y$, $6$, $5$) on authorized hosts.",
+        desc: "Inspect local accounts from /etc/passwd and password hash entries from /etc/shadow on authorized systems.",
         cmd: "sudo awk -F: '($2 != "*" && $2 != "!") {print $1":"$2}' /etc/shadow",
-        preview: "[AUDIT] root:$y$j9T$... (yescrypt) | kali:$y$j9T$... (yescrypt) — authorized local check only"
+        preview: "[AUDIT] root:$y$j9T$... (yescrypt) | kali:$y$j9T$... (yescrypt)"
       },
       {
         id: "unshadow-jtr",
         name: "Unshadow + John Audit Prep",
         tag: "Hash Audit",
-        desc: "Combine /etc/passwd and /etc/shadow with unshadow to prepare a standard hash file for authorized audits.",
+        desc: "Combine /etc/passwd and /etc/shadow with unshadow into a restricted file for authorized password audits.",
         cmd: "sudo unshadow /etc/passwd /etc/shadow > ~/authorized_hashes.txt && chmod 600 ~/authorized_hashes.txt",
-        preview: "[OK] Combined passwd + shadow records -> ~/authorized_hashes.txt (mode 0600)"
-      },
-      {
-        id: "user-enum",
-        name: "Local Account & UID Finder",
-        tag: "Users",
-        desc: "Identify human login accounts (UID >= 1000), shells, and home directories from /etc/passwd.",
-        cmd: "awk -F: '$3 == 0 || $3 >= 1000 {printf "%s (UID=%s, Shell=%s)\n", $1, $3, $7}' /etc/passwd",
-        preview: "root (UID=0, Shell=/usr/bin/zsh)
-kali (UID=1000, Shell=/usr/bin/zsh)"
+        preview: "[OK] Exported combined hashes to ~/authorized_hashes.txt (permissions 0600)"
       },
       {
         id: "grub-repair",
         name: "GRUB2 & EFI Boot Repair",
         tag: "Boot",
-        desc: "Reinstall GRUB2 on EFI or BIOS systems after a kernel or dual-boot update breaks startup.",
+        desc: "Reinstall GRUB2 on EFI or BIOS systems after a kernel or bootloader update breaks startup.",
         cmd: "sudo grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=kali && sudo update-grub",
         preview: "[BOOT] Installing for x86_64-efi platform. Installation finished. No error reported."
-      },
-      {
-        id: "initramfs-fix",
-        name: "Initramfs Image Rebuild",
-        tag: "Kernel",
-        desc: "Regenerate initramfs images when a system hangs at initramfs or fails to mount root drivers.",
-        cmd: "sudo update-initramfs -u -k all",
-        preview: "[INITRAMFS] update-initramfs: Generating /boot/initrd.img-6.12-amd64"
       },
       {
         id: "apt-dpkg-fix",
         name: "APT & DPKG Broken Package Fix",
         tag: "Packages",
-        desc: "Recover interrupted upgrades, locked dpkg databases, and broken Kali package dependencies.",
+        desc: "Clear stale package locks, finish pending dpkg configurations, and fix broken dependencies.",
         cmd: "sudo rm -f /var/lib/dpkg/lock* /var/cache/apt/archives/lock && sudo dpkg --configure -a && sudo apt --fix-broken install -y",
-        preview: "[APT] Cleared stale locks, configured pending packages, 0 broken dependencies."
+        preview: "[APT] Stale locks removed; package database healthy."
       }
     ];
 
@@ -552,7 +663,7 @@ kali (UID=1000, Shell=/usr/bin/zsh)"
         id: "fsck-check",
         name: "Filesystem Integrity (fsck)",
         tag: "Filesystem",
-        desc: "Check and repair ext4/filesystem errors on unmounted partitions after power loss or improper shutdown.",
+        desc: "Check and repair ext4/filesystem errors on unmounted partitions after power loss or forced reboot.",
         cmd: "sudo fsck -f -y /dev/sdXY",
         preview: "[FSCK] /dev/sdXY: clean, 148290/2048000 files, 1984210/8192000 blocks"
       },
@@ -560,25 +671,25 @@ kali (UID=1000, Shell=/usr/bin/zsh)"
         id: "testdisk-part",
         name: "TestDisk Partition Recovery",
         tag: "Partitions",
-        desc: "Scan drives for lost partitions, rebuild partition tables, and recover boot sectors.",
+        desc: "Scan storage devices for lost partitions, rebuild partition tables, and restore boot sectors.",
         cmd: "sudo testdisk /log /dev/sdX",
-        preview: "[TESTDISK] Scanning drive geometry and searching for lost Linux/EFI partition headers..."
+        preview: "[TESTDISK] Scanning drive geometry for lost Linux/EFI partition headers..."
       },
       {
         id: "photorec-carve",
         name: "PhotoRec File Carving",
         tag: "File Recovery",
-        desc: "Carve deleted documents, archives, and media from unallocated blocks into a recovery folder.",
+        desc: "Recover deleted documents, archives, and media from unallocated space into a separate target folder.",
         cmd: "mkdir -p ~/recovered_files && sudo photorec /d ~/recovered_files /dev/sdX",
-        preview: "[PHOTOREC] Carvinng signatures into ~/recovered_files (read-only source access)"
+        preview: "[PHOTOREC] Writing carved files to ~/recovered_files"
       },
       {
         id: "ddrescue-clone",
         name: "GNU ddrescue Disk Imaging",
         tag: "Cloning",
-        desc: "Create a fault-tolerant forensic or backup image of a failing drive while tracking bad sectors in a mapfile.",
+        desc: "Clone a failing drive to an image file while recording bad sectors in a resumable mapfile.",
         cmd: "sudo ddrescue -f -n /dev/sdX ~/disk_image.img ~/ddrescue.mapfile",
-        preview: "[DDRESCUE] Pass 1: Non-tried blocks copied, bad-sector map saved to ~/ddrescue.mapfile"
+        preview: "[DDRESCUE] Pass 1 complete; mapfile saved to ~/ddrescue.mapfile"
       },
       {
         id: "luks-unlock",
@@ -586,20 +697,28 @@ kali (UID=1000, Shell=/usr/bin/zsh)"
         tag: "Encryption",
         desc: "Inspect LUKS headers and unlock an encrypted Kali partition for authorized data recovery.",
         cmd: "sudo cryptsetup luksDump /dev/sdXY && sudo cryptsetup open /dev/sdXY kali_recovery",
-        preview: "[LUKS] Header version 2 verified; mapped unlocked volume at /dev/mapper/kali_recovery"
+        preview: "[LUKS] Header verified; unlocked mapping at /dev/mapper/kali_recovery"
       },
       {
         id: "net-diag",
         name: "Network & Interface Recovery",
         tag: "Network",
-        desc: "Check interfaces, routing tables, DNS resolution, and restart NetworkManager after connection drops.",
+        desc: "Inspect network interfaces, routing table, DNS resolution, and restart NetworkManager.",
         cmd: "ip -br addr && ip route && sudo systemctl restart NetworkManager",
-        preview: "[NET] eth0 UP | default via 192.168.1.1 | NetworkManager active (running)"
+        preview: "[NET] Interfaces active; default route present; NetworkManager running"
       }
     ];
 
     const PRESET_COLORS = ["#38bdf8", "#4ade80", "#f472b6", "#facc15", "#e2e8f0", "#fb923c"];
     let swatchIdx = 0;
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
 
     function applyTextColor(hex) {
       document.documentElement.style.setProperty("--accent", hex);
@@ -616,12 +735,12 @@ kali (UID=1000, Shell=/usr/bin/zsh)"
       card.dataset.toolId = tool.id;
       card.innerHTML = `
         <div class="tool-header">
-          <span class="tool-title">${tool.name}</span>
-          <span class="tool-tag">${tool.tag}</span>
+          <span class="tool-title">${escapeHtml(tool.name)}</span>
+          <span class="tool-tag">${escapeHtml(tool.tag)}</span>
         </div>
-        <p class="tool-desc">${tool.desc}</p>
+        <p class="tool-desc">${escapeHtml(tool.desc)}</p>
         <div class="cmd-strip">
-          <code>${tool.cmd}</code>
+          <code>${escapeHtml(tool.cmd)}</code>
         </div>
         <div class="tool-actions">
           <button class="action-btn select-btn" type="button">Inspect</button>
@@ -676,38 +795,37 @@ kali (UID=1000, Shell=/usr/bin/zsh)"
         const res = await fetch("/api/telemetry", { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
-          if (data.ip) {
-            ipInput.value = data.ip;
-          }
-          if (data.location) {
-            document.getElementById("locationDisplay").textContent = data.location;
-          }
+          if (data.ip) ipInput.value = data.ip;
+          if (data.location) document.getElementById("locationDisplay").textContent = data.location;
           return;
         }
       } catch (_) {}
-
-      try {
-        const pubRes = await fetch("https://api.ipify.org?format=json", { cache: "no-store" });
-        if (pubRes.ok) {
-          const pubData = await pubRes.json();
-          if (pubData.ip) {
-            ipInput.value = pubData.ip;
-            return;
-          }
-        }
-      } catch (_) {}
-
       ipInput.value = "127.0.0.1";
     }
 
-    // Initialize lists
+    async function runAvCheck() {
+      const target = document.getElementById("scanPathInput").value.trim() || ".";
+      const logEl = document.getElementById("outputLog");
+      logEl.textContent = `Scanning ${target}...`;
+      try {
+        const url = `/api/scan?path=${encodeURIComponent(target)}`;
+        const res = await fetch(url, { cache: "no-store" });
+        const data = await res.json();
+        logEl.textContent = `${data.summary}
+Target: ${data.target}
+
+${data.output || ""}`;
+      } catch (err) {
+        logEl.textContent = `Scan request failed: ${err}`;
+      }
+    }
+
     const leftContainer = document.getElementById("leftToolsList");
     const rightContainer = document.getElementById("rightToolsList");
     LEFT_TOOLS.forEach((t) => leftContainer.appendChild(renderToolCard(t)));
     RIGHT_TOOLS.forEach((t) => rightContainer.appendChild(renderToolCard(t)));
     selectTool(LEFT_TOOLS[0]);
 
-    // Color picker & swatches
     const colorPicker = document.getElementById("colorPicker");
     colorPicker.addEventListener("input", (e) => applyTextColor(e.target.value));
     document.querySelectorAll(".swatch").forEach((btn) => {
@@ -724,7 +842,6 @@ kali (UID=1000, Shell=/usr/bin/zsh)"
       if (saved) applyTextColor(saved);
     } catch (_) {}
 
-    // Inspector & IP controls
     document.getElementById("copyInspectorBtn").addEventListener("click", () => {
       const cmd = document.getElementById("inspectorCmd").textContent;
       copyText(cmd, "Copied command to clipboard");
@@ -732,9 +849,11 @@ kali (UID=1000, Shell=/usr/bin/zsh)"
 
     document.getElementById("simulateBtn").addEventListener("click", (e) => {
       const preview = e.currentTarget.dataset.preview || "";
-      document.getElementById("statusToast").textContent = preview;
+      document.getElementById("outputLog").textContent = preview;
+      document.getElementById("statusToast").textContent = "Displayed sample preview";
     });
 
+    document.getElementById("runAvScanBtn").addEventListener("click", runAvCheck);
     document.getElementById("refreshIpBtn").addEventListener("click", fetchIpAddress);
     document.getElementById("copyIpBtn").addEventListener("click", () => {
       const val = document.getElementById("ipInput").value;
@@ -759,21 +878,33 @@ class KaliWorkbenchHandler(http.server.BaseHTTPRequestHandler):
             return self.client_address[0]
         return detect_local_ip()
 
+    def _send_json(self, status_code: int, payload: dict) -> None:
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status_code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/telemetry":
-            payload = {
-                "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                "ip": self._client_ip(),
-                "location": DEFAULT_LOCATION,
-            }
-            body = json.dumps(payload).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
+            self._send_json(
+                200,
+                {
+                    "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    "ip": self._client_ip(),
+                    "location": DEFAULT_LOCATION,
+                },
+            )
+            return
+
+        if parsed.path == "/api/scan":
+            qs = urllib.parse.parse_qs(parsed.query)
+            target = qs.get("path", ["."])[0]
+            result = run_safe_antivirus_check(target)
+            self._send_json(200, result)
             return
 
         body = HTML_PAGE.encode("utf-8")
@@ -784,8 +915,7 @@ class KaliWorkbenchHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def log_message(self, format: str, *args) -> None:
-        sys.stdout.write(f"[{self.log_date_time_string()}] {self.client_address[0]} - {format % args}
-")
+        sys.stdout.write(f"[{self.log_date_time_string()}] {self.client_address[0]} - {format % args}\n")
         sys.stdout.flush()
 
 
@@ -796,12 +926,11 @@ class ReusableThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPS
 
 def main() -> None:
     with ReusableThreadingHTTPServer((HOST, PORT), KaliWorkbenchHandler) as httpd:
-        print(f"Kali Recovery Workbench running at http://{HOST}:{PORT} (Location: {DEFAULT_LOCATION})")
+        print(f"Kali Recovery & Antivirus Workbench running at http://{HOST}:{PORT} (Location: {DEFAULT_LOCATION})")
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
-            print("
-Shutting down Kali Recovery Workbench...")
+            print("\nShutting down Kali Recovery Workbench...")
             httpd.server_close()
 
 
