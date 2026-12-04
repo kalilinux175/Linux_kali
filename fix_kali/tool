@@ -1,0 +1,307 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Kali Linux Interactive Multi-Tool Repair & Maintenance Suite (v2)
+# Choose specific repairs or run an automated full-system fix from a menu.
+# ==============================================================================
+
+set -u
+
+# Colors
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+BLUE='\033[0;34m'
+CYAN='\033[0;36m'
+BOLD='\033[1m'
+NC='\033[0m'
+
+# Root Privilege Check
+if [[ $EUID -ne 0 ]]; then
+    echo -e "${RED}[!] Error: This script must be run with root privileges.${NC}"
+    echo -e "${YELLOW}[*] Run: sudo bash $0${NC}"
+    exit 1
+fi
+
+pause_menu() {
+    echo ""
+    read -rp "Press [Enter] to return to the main menu..."
+}
+
+# 1. Fix APT / DPKG Locks & Interrupted Installs
+fix_apt_locks() {
+    echo -e "\n${CYAN}--- [1] Fixing APT/DPKG Locks & Interrupted Installs ---${NC}"
+    if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || fuser /var/lib/apt/lists/lock >/dev/null 2>&1; then
+        echo -e "${YELLOW}[!] Active lock detected. Terminating stuck apt/dpkg processes...${NC}"
+        killall -9 apt apt-get dpkg 2>/dev/null || true
+        sleep 2
+    fi
+    rm -f /var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend
+    echo -e "${YELLOW}[*] Running dpkg --configure -a and apt-get install -f...${NC}"
+    DEBIAN_FRONTEND=noninteractive dpkg --configure -a
+    DEBIAN_FRONTEND=noninteractive apt-get install -f -y
+    echo -e "${GREEN}[✓] Package manager locks cleared and broken packages repaired.${NC}"
+}
+
+# 2. Restore Official Kali Repositories (/etc/apt/sources.list)
+fix_repos() {
+    echo -e "\n${CYAN}--- [2] Restoring Official Kali Repositories ---${NC}"
+    SOURCES_FILE="/etc/apt/sources.list"
+    OFFICIAL_REPO="deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware"
+    if [[ -f "$SOURCES_FILE" ]]; then
+        BACKUP="${SOURCES_FILE}.bak.$(date +%F_%H-%M-%S)"
+        cp "$SOURCES_FILE" "$BACKUP"
+        echo -e "${YELLOW}[*] Backup saved to: $BACKUP${NC}"
+    fi
+    echo "$OFFICIAL_REPO" > "$SOURCES_FILE"
+    echo -e "${GREEN}[✓] /etc/apt/sources.list reset to official kali-rolling repository.${NC}"
+}
+
+# 3. Refresh Expired Kali GPG Keyring
+fix_gpg_key() {
+    echo -e "\n${CYAN}--- [3] Updating Kali Archive GPG Keyring ---${NC}"
+    TMP_KEY="/usr/share/keyrings/kali-archive-keyring.gpg.tmp"
+    TARGET_KEY="/usr/share/keyrings/kali-archive-keyring.gpg"
+    if command -v wget >/dev/null 2>&1; then
+        wget -q https://archive.kali.org/archive-keyring.gpg -O "$TMP_KEY"
+    elif command -v curl >/dev/null 2>&1; then
+        curl -fsSL https://archive.kali.org/archive-keyring.gpg -o "$TMP_KEY"
+    else
+        echo -e "${RED}[!] Neither wget nor curl is installed.${NC}"
+        return 1
+    fi
+
+    if [[ -s "$TMP_KEY" ]]; then
+        mv "$TMP_KEY" "$TARGET_KEY"
+        chmod 644 "$TARGET_KEY"
+        echo -e "${GREEN}[✓] Kali GPG keyring updated successfully.${NC}"
+    else
+        rm -f "$TMP_KEY"
+        echo -e "${RED}[!] Failed to download keyring. Verify internet/DNS connectivity first.${NC}"
+    fi
+}
+
+# 4. Full System Update, Upgrade & Cleanup
+fix_full_upgrade() {
+    echo -e "\n${CYAN}--- [4] Running Full System Update & Upgrade ---${NC}"
+    apt-get clean
+    apt-get update --fix-missing
+    DEBIAN_FRONTEND=noninteractive apt-get full-upgrade -y
+    apt-get autoremove -y
+    apt-get autoclean -y
+    echo -e "${GREEN}[✓] Full system upgrade and cleanup completed.${NC}"
+}
+
+# 5. Repair NetworkManager & DNS Resolution
+fix_network_dns() {
+    echo -e "\n${CYAN}--- [5] Repairing NetworkManager & DNS Resolution ---${NC}"
+    systemctl restart NetworkManager 2>/dev/null || true
+    sleep 2
+    if ! ping -c 1 -W 3 8.8.8.8 >/dev/null 2>&1; then
+        echo -e "${RED}[!] No IP connectivity (8.8.8.8 unreachable). Check physical/VM adapter.${NC}"
+    else
+        echo -e "${GREEN}[+] IP connectivity is working.${NC}"
+        if ! ping -c 1 -W 3 http.kali.org >/dev/null 2>&1; then
+            echo -e "${YELLOW}[!] DNS lookup failed. Applying fallback DNS (1.1.1.1 & 8.8.8.8)...${NC}"
+            printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\n" > /etc/resolv.conf
+            if ping -c 1 -W 3 http.kali.org >/dev/null 2>&1; then
+                echo -e "${GREEN}[✓] DNS resolution restored.${NC}"
+            else
+                echo -e "${RED}[!] DNS still failing. Check VPN, proxy, or firewall settings.${NC}"
+            fi
+        else
+            echo -e "${GREEN}[✓] DNS resolution is already healthy.${NC}"
+        fi
+    fi
+}
+
+# 6. Reset Wi-Fi Interface (Exit Monitor Mode / Unblock RFKILL)
+fix_wifi_interface() {
+    echo -e "\n${CYAN}--- [6] Resetting Wi-Fi Interfaces & RFKILL ---${NC}"
+    if command -v rfkill >/dev/null 2>&1; then
+        rfkill unblock all
+        echo -e "${GREEN}[+] Unblocked all wireless devices via rfkill.${NC}"
+    fi
+    if command -v airmon-ng >/dev/null 2>&1; then
+        for mon_if in $(iw dev 2>/dev/null | awk '$1=="Interface"{print $2}' | grep -E 'mon$'); do
+            echo -e "${YELLOW}[*] Stopping monitor interface: $mon_if${NC}"
+            airmon-ng stop "$mon_if" >/dev/null 2>&1 || true
+        done
+    fi
+    for wlan_if in $(iw dev 2>/dev/null | awk '$1=="Interface"{print $2}'); do
+        ip link set "$wlan_if" down 2>/dev/null || true
+        iw dev "$wlan_if" set type managed 2>/dev/null || true
+        ip link set "$wlan_if" up 2>/dev/null || true
+        echo -e "${GREEN}[+] Reset $wlan_if to managed mode.${NC}"
+    done
+    systemctl restart NetworkManager 2>/dev/null || true
+    echo -e "${GREEN}[✓] Wi-Fi interfaces restored to normal managed mode.${NC}"
+}
+
+# 7. Fix Desktop GUI / Display Manager & Permissions
+fix_gui_display() {
+    echo -e "\n${CYAN}--- [7] Repairing Desktop GUI & Display Manager ---${NC}"
+    echo -e "${YELLOW}[*] Reinstalling core Kali desktop & LightDM packages...${NC}"
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install --reinstall -y lightdm kali-desktop-xfce xorg
+    dpkg-reconfigure -f noninteractive lightdm
+    systemctl enable lightdm 2>/dev/null || true
+    echo -e "${GREEN}[✓] Display manager & XFCE desktop repaired. Restart lightdm or reboot to apply.${NC}"
+}
+
+# 8. Fix GRUB Bootloader & Initramfs
+fix_grub_boot() {
+    echo -e "\n${CYAN}--- [8] Updating Initramfs & GRUB Bootloader ---${NC}"
+    update-initramfs -u -k all
+    update-grub
+    echo -e "${GREEN}[✓] Initramfs and GRUB configuration updated.${NC}"
+}
+
+# 9. Reinstall & Reset Core Kali Metapackages / Pentest Tools
+fix_kali_tools() {
+    echo -e "\n${CYAN}--- [9] Repairing Core Kali Tools (kali-linux-default) ---${NC}"
+    apt-get update --fix-missing
+    DEBIAN_FRONTEND=noninteractive apt-get install -y kali-linux-default
+    echo -e "${GREEN}[✓] Core Kali Linux toolset verified and repaired.${NC}"
+}
+
+# 10. Install/Repair VM Guest Additions (VirtualBox / VMware / QEMU)
+fix_vm_guest() {
+    echo -e "\n${CYAN}--- [10] Detecting Hypervisor & Repairing VM Guest Tools ---${NC}"
+    VIRT=$(systemd-detect-virt 2>/dev/null || echo "none")
+    echo -e "${YELLOW}[*] Detected environment: $VIRT${NC}"
+    apt-get update
+    case "$VIRT" in
+        oracle|virtualbox)
+            DEBIAN_FRONTEND=noninteractive apt-get install -y virtualbox-guest-x11
+            echo -e "${GREEN}[✓] VirtualBox guest additions installed.${NC}"
+            ;;
+        vmware)
+            DEBIAN_FRONTEND=noninteractive apt-get install -y open-vm-tools-desktop fuse3
+            echo -e "${GREEN}[✓] VMware open-vm-tools-desktop installed.${NC}"
+            ;;
+        kvm|qemu)
+            DEBIAN_FRONTEND=noninteractive apt-get install -y spice-vdagent qemu-guest-agent
+            echo -e "${GREEN}[✓] QEMU/KVM guest agents installed.${NC}"
+            ;;
+        *)
+            echo -e "${YELLOW}[!] Bare-metal or unrecognized hypervisor ($VIRT). Skipping VM guest tools.${NC}"
+            ;;
+    esac
+}
+
+# 11. Fix Audio (PipeWire / PulseAudio)
+fix_audio() {
+    echo -e "\n${CYAN}--- [11] Repairing Audio Services (PipeWire / PulseAudio) ---${NC}"
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y pipewire pipewire-pulse wireplumber alsa-utils
+    TARGET_USER="${SUDO_USER:-root}"
+    if [[ "$TARGET_USER" != "root" ]]; then
+        su - "$TARGET_USER" -c "XDG_RUNTIME_DIR=/run/user/$(id -u "$TARGET_USER") systemctl --user restart pipewire pipewire-pulse wireplumber" 2>/dev/null || true
+    fi
+    echo -e "${GREEN}[✓] Audio packages verified and user audio services restarted.${NC}"
+}
+
+# 12. Fix System Clock & NTP Time Sync (Prevents SSL/APT Cert Errors)
+fix_time_sync() {
+    echo -e "\n${CYAN}--- [12] Synchronizing System Clock & NTP ---${NC}"
+    timedatectl set-ntp true 2>/dev/null || true
+    systemctl restart systemd-timesyncd 2>/dev/null || true
+    date
+    echo -e "${GREEN}[✓] NTP time synchronization enabled.${NC}"
+}
+
+# 13. Disk Space Cleanup (Logs, Caches, Old Kernels)
+fix_disk_space() {
+    echo -e "\n${CYAN}--- [13] Cleaning Disk Space (APT Cache, Journal Logs, Thumbnails) ---${NC}"
+    BEFORE=$(df -h / | awk 'NR==2{print $4}')
+    apt-get clean
+    apt-get autoremove -y
+    journalctl --vacuum-time=3d 2>/dev/null || true
+    rm -rf /tmp/* /var/tmp/* 2>/dev/null || true
+    AFTER=$(df -h / | awk 'NR==2{print $4}')
+    echo -e "${GREEN}[✓] Cleanup complete. Free root space: $BEFORE -> $AFTER${NC}"
+}
+
+# 14. System Diagnostics & Health Report
+run_diagnostics() {
+    echo -e "\n${CYAN}--- [14] Kali System Diagnostics Report ---${NC}"
+    echo -e "${BOLD}OS Release:${NC} $(grep PRETTY_NAME /etc/os-release | cut -d= -f2 | tr -d '\"')"
+    echo -e "${BOLD}Kernel:${NC}     $(uname -r)"
+    echo -e "${BOLD}Hypervisor:${NC} $(systemd-detect-virt 2>/dev/null || echo 'Unknown')"
+    echo -e "${BOLD}Disk Free:${NC}  $(df -h / | awk 'NR==2{print $4 " free of " $2 " (" $5 " used)"}')"
+    echo -e "${BOLD}Memory:${NC}     $(free -h | awk '/^Mem:/{print $3 " used / " $2 " total"}')"
+    echo -e "${BOLD}Active Repo:${NC}"
+    grep -v '^#' /etc/apt/sources.list 2>/dev/null || echo "  Missing /etc/apt/sources.list!"
+    echo -e "${BOLD}Network Interfaces:${NC}"
+    ip -brief addr
+    echo -e "${BOLD}DNS Servers:${NC}"
+    grep '^nameserver' /etc/resolv.conf 2>/dev/null || echo "  No nameservers configured!"
+    echo -e "${BOLD}Broken Packages:${NC}"
+    dpkg -l | grep -E '^..[^i]' || echo "  None detected."
+}
+
+# 15. Run All Core Repairs Automatically
+run_all_fixes() {
+    echo -e "\n${BOLD}${BLUE}=== Running All Core Repairs Automatically ===${NC}"
+    fix_time_sync
+    fix_network_dns
+    fix_apt_locks
+    fix_repos
+    fix_gpg_key
+    fix_full_upgrade
+    fix_grub_boot
+    echo -e "\n${GREEN}[✓] All core system repairs completed! Reboot if kernel/GRUB updated.${NC}"
+}
+
+# Main Interactive Loop
+while true; do
+    clear
+    echo -e "${BLUE}================================================================${NC}"
+    echo -e "${BOLD}${CYAN}          KALI LINUX MULTI-TOOL REPAIR & FIX SUITE              ${NC}"
+    echo -e "${BLUE}================================================================${NC}"
+    echo -e " ${BOLD}PACKAGE & REPOSITORY REPAIRS${NC}"
+    echo -e "  ${GREEN}1)${NC} Fix Stuck APT/DPKG Locks & Broken Dependencies"
+    echo -e "  ${GREEN}2)${NC} Restore Official Kali Repository (/etc/apt/sources.list)"
+    echo -e "  ${GREEN}3)${NC} Refresh Expired Kali GPG Keyring (NO_PUBKEY / EXPKEYSIG)"
+    echo -e "  ${GREEN}4)${NC} Full System Update, Upgrade & Cleanup"
+    echo -e ""
+    echo -e " ${BOLD}NETWORKING & WIRELESS${NC}"
+    echo -e "  ${GREEN}5)${NC} Repair NetworkManager & DNS Resolution"
+    echo -e "  ${GREEN}6)${NC} Reset Wi-Fi Adapter (Exit Monitor Mode / Unblock RFKILL)"
+    echo -e ""
+    echo -e " ${BOLD}SYSTEM, BOOT, GUI & HARDWARE${NC}"
+    echo -e "  ${GREEN}7)${NC} Fix Black Screen / Desktop GUI & LightDM"
+    echo -e "  ${GREEN}8)${NC} Repair GRUB Bootloader & Update Initramfs"
+    echo -e "  ${GREEN}9)${NC} Reinstall / Repair Core Kali Tools (kali-linux-default)"
+    echo -e " ${GREEN}10)${NC} Install/Fix VM Guest Tools (VirtualBox / VMware / QEMU)"
+    echo -e " ${GREEN}11)${NC} Fix Audio Services (PipeWire / PulseAudio)"
+    echo -e " ${GREEN}12)${NC} Sync System Clock & NTP (Fixes SSL Certificate Errors)"
+    echo -e " ${GREEN}13)${NC} Free Up Disk Space (Caches, Logs, Temp Files)"
+    echo -e ""
+    echo -e " ${BOLD}DIAGNOSTICS & AUTOMATION${NC}"
+    echo -e " ${GREEN}14)${NC} Run System Health & Error Diagnostics Report"
+    echo -e " ${YELLOW}15)${NC} RUN ALL CORE FIXES AUTOMATICALLY (1-5 + 8 + 12)"
+    echo -e "  ${RED}0)${NC} Exit"
+    echo -e "${BLUE}================================================================${NC}"
+    read -rp "Select an option [0-15]: " choice
+
+    case "$choice" in
+        1) fix_apt_locks; pause_menu ;;
+        2) fix_repos; pause_menu ;;
+        3) fix_gpg_key; pause_menu ;;
+        4) fix_full_upgrade; pause_menu ;;
+        5) fix_network_dns; pause_menu ;;
+        6) fix_wifi_interface; pause_menu ;;
+        7) fix_gui_display; pause_menu ;;
+        8) fix_grub_boot; pause_menu ;;
+        9) fix_kali_tools; pause_menu ;;
+        10) fix_vm_guest; pause_menu ;;
+        11) fix_audio; pause_menu ;;
+        12) fix_time_sync; pause_menu ;;
+        13) fix_disk_space; pause_menu ;;
+        14) run_diagnostics; pause_menu ;;
+        15) run_all_fixes; pause_menu ;;
+        0) echo -e "${GREEN}Exiting Kali Repair Suite.${NC}"; exit 0 ;;
+        *) echo -e "${RED}[!] Invalid option. Choose a number between 0 and 15.${NC}"; sleep 1 ;;
+    esac
+done
