@@ -1,8 +1,8 @@
 
 
 
-SH icon
-kali_fix-v5
+
+
 #!/usr/bin/env bash
 # ==============================================================================
 # Kali Linux Interactive Multi-Tool Repair & Maintenance Suite (v5)
