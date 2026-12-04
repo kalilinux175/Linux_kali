@@ -9,9 +9,14 @@
 </p>
 
 ---
-<p align="center">
-  <img src="assets/banner.png" width="100%" alt="THE SHADOW">
-</p>
+<div align="center"> <pre> ▄▄▄▄▄▄▄████████████▄▄▄▄▄▄▄ ▄▄██▀▀▀▀▀ ▀▀▀▀▀██▄▄ ▄▄██▀▀ ▄▄▄▄▄▄▄▄▄▄▄▄ ▀▀██▄▄ ▄██▀▀ ▄██▀▀▀▀▀▀▀▀▀▀▀▀██▄ ▀▀██▄ ██▀ ▄██▀ ▄████▄ ▀██▄ ▀██ ▀██▄▄ ▀██▄ ▀████▀ ▄██▀ ▄▄██▀ ▀▀██▄▄ ▀▀▀██████▀▀▀ ▄▄██▀▀ ▀▀██▄▄▄▄▄ ▄▄▄▄▄██▀▀ ▀▀▀▀▀▀▀████████████▀▀▀▀▀▀▀
+
+█████ █ █ █████ ████ █ █ ███ ████ ███ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █████ ████ ███ █████ █████ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ ██ ██ █ █ █ █████ ████ █ █ █ █ ████ ███ █ █ </pre>
+
+OSINT + DEFENSIVE SECURITY CONSOLE
+v3.1 NIGHTFALL • Elijah Atienza • tokemekiai
+
+</div>
 ## About The Project
 
 **THE SHADOW** is a Python-based OSINT (Open Source Intelligence) toolkit designed to collect and analyze publicly available information through a clean, Arch Linux-inspired terminal interface.
