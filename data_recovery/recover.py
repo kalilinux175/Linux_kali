@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
 """
-Kali Linux Recovery, Antivirus & Defensive Audit Workbench (Python Web Server)
+Kali Linux Recovery, Antivirus & Defensive Audit Workbench (v2.2.3.0)
 
-Fixes syntax/escaping bugs in earlier drafts, adds an Antivirus & Malware Scanner
-tool (ClamAV / rkhunter / chkrootkit) + safe local scan runner on /api/scan,
-and keeps:
-- Kali dragon emblem in the center
-- Recovery & audit tools on the left and right sides
-- Live date & time, current location, and IP address in the top-right corner
-- Live text recoloring via color picker and preset swatches
+Python web server providing:
+- Kali dragon emblem in the center with glow/pulse controls
+- Recovery, antivirus & defensive audit tools on the left and right sides
+- Search/tag filtering, compact mode toggle, and live text/accent recoloring
+- Live date & time, current location, and IP address in the top-right HUD
+- Safe local antivirus/inventory scan runner on /api/scan and binary check on /api/tools
 """
 
 import datetime
-import html
 import http.server
 import json
 import os
+import platform
 import shutil
 import socket
 import socketserver
@@ -23,9 +22,23 @@ import subprocess
 import sys
 import urllib.parse
 
+VERSION = "2.2.3.0"
 HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8080"))
 DEFAULT_LOCATION = os.environ.get("KALI_LOCATION", "Santa Ana, Taytay, Philippines")
+
+AUDIT_BINARIES = [
+    "clamscan",
+    "freshclam",
+    "rkhunter",
+    "chkrootkit",
+    "fsck",
+    "cryptsetup",
+    "testdisk",
+    "photorec",
+    "ddrescue",
+    "john",
+]
 
 
 def detect_local_ip() -> str:
@@ -41,14 +54,18 @@ def detect_local_ip() -> str:
             return "127.0.0.1"
 
 
+def get_installed_binaries() -> dict:
+    return {name: shutil.which(name) is not None for name in AUDIT_BINARIES}
+
+
 def run_safe_antivirus_check(target_path: str) -> dict:
     """Run a quick, non-destructive ClamAV / tool availability check on a safe target."""
     resolved = os.path.abspath(target_path or os.getcwd())
-    # Block scanning sensitive system directories via the web UI
     forbidden_prefixes = ("/etc", "/root", "/boot", "/proc", "/sys", "/dev")
     if resolved == "/" or any(resolved == p or resolved.startswith(p + "/") for p in forbidden_prefixes):
         return {
             "ok": False,
+            "version": VERSION,
             "target": resolved,
             "summary": "Blocked: pick a user or project directory instead of a protected system path.",
             "output": "",
@@ -57,6 +74,7 @@ def run_safe_antivirus_check(target_path: str) -> dict:
     if not os.path.exists(resolved):
         return {
             "ok": False,
+            "version": VERSION,
             "target": resolved,
             "summary": "Target path does not exist.",
             "output": "",
@@ -75,6 +93,7 @@ def run_safe_antivirus_check(target_path: str) -> dict:
             combined = (proc.stdout + "\n" + proc.stderr).strip()
             return {
                 "ok": proc.returncode in (0, 1),
+                "version": VERSION,
                 "target": resolved,
                 "summary": "ClamAV scan finished (0 = clean, 1 = threats found).",
                 "output": combined[-2500:] if combined else "No output returned.",
@@ -82,12 +101,12 @@ def run_safe_antivirus_check(target_path: str) -> dict:
         except Exception as exc:
             return {
                 "ok": False,
+                "version": VERSION,
                 "target": resolved,
                 "summary": f"ClamAV execution error: {exc}",
                 "output": "",
             }
 
-    # Fallback when clamscan is not installed: count files & check executable permissions
     file_count = 0
     exec_files = []
     for root_dir, _, files in os.walk(resolved):
@@ -102,13 +121,14 @@ def run_safe_antivirus_check(target_path: str) -> dict:
             break
 
     lines = [
-        "clamscan not installed. Install with: sudo apt update && sudo apt install -y clamav clamav-daemon",
+        f"[v{VERSION}] clamscan not installed. Install with: sudo apt update && sudo apt install -y clamav clamav-daemon",
         f"Inspected up to 500 files under: {resolved}",
         f"Total files counted: {file_count}",
         f"Executable files sample ({len(exec_files)}): " + (", ".join(exec_files) if exec_files else "none"),
     ]
     return {
         "ok": True,
+        "version": VERSION,
         "target": resolved,
         "summary": "Static file inventory completed (ClamAV not installed).",
         "output": "\n".join(lines),
@@ -120,7 +140,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kali Linux Recovery, Antivirus & Audit Workbench</title>
+  <title>Kali Linux Recovery, Antivirus &amp; Audit Workbench v2.2.3.0</title>
   <style>
     :root {
       --accent: #38bdf8;
@@ -129,6 +149,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
       --bg-dark: #070b14;
       --panel-bg: rgba(13, 20, 36, 0.88);
       --panel-border: rgba(148, 163, 184, 0.24);
+      --card-pad: 0.85rem 1rem;
+      --grid-gap: 1.25rem;
+    }
+
+    body.compact-mode {
+      --card-pad: 0.62rem 0.8rem;
+      --grid-gap: 0.85rem;
     }
 
     * {
@@ -167,6 +194,21 @@ HTML_PAGE = r"""<!DOCTYPE html>
       font-weight: 700;
       letter-spacing: 0.04em;
       color: var(--accent);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .ver-badge {
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 0.14rem 0.5rem;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      letter-spacing: 0.05em;
     }
 
     .brand-title p {
@@ -254,6 +296,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       display: flex;
       align-items: center;
       gap: 0.4rem;
+      flex-wrap: wrap;
     }
 
     input[type="color"] {
@@ -272,12 +315,66 @@ HTML_PAGE = r"""<!DOCTYPE html>
       cursor: pointer;
     }
 
+    .toolbar-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.7rem 1.5rem 0;
+    }
+
+    .filter-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem;
+      flex: 1;
+    }
+
+    .search-input {
+      min-width: 210px;
+      max-width: 300px;
+      flex: 1;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 8px;
+      color: var(--text-primary);
+      font-size: 0.78rem;
+      padding: 0.38rem 0.65rem;
+    }
+
+    .filter-pill {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      color: var(--text-muted);
+      border-radius: 999px;
+      padding: 0.26rem 0.65rem;
+      font-size: 0.72rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .filter-pill.active,
+    .filter-pill:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.14);
+    }
+
+    .ui-controls-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem;
+    }
+
     .workbench-grid {
       flex: 1;
       display: grid;
-      grid-template-columns: minmax(270px, 1fr) minmax(320px, 1.15fr) minmax(270px, 1fr);
-      gap: 1.25rem;
-      padding: 1.25rem 1.5rem 2rem;
+      grid-template-columns: minmax(270px, 1fr) minmax(330px, 1.15fr) minmax(270px, 1fr);
+      gap: var(--grid-gap);
+      padding: 1rem 1.5rem 2rem;
       align-items: start;
     }
 
@@ -300,13 +397,16 @@ HTML_PAGE = r"""<!DOCTYPE html>
       color: var(--accent);
       padding-bottom: 0.35rem;
       border-bottom: 1px solid var(--panel-border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
     }
 
     .tool-card {
       background: var(--panel-bg);
       border: 1px solid var(--panel-border);
       border-radius: 12px;
-      padding: 0.85rem 1rem;
+      padding: var(--card-pad);
       transition: transform 0.15s ease, border-color 0.15s ease;
     }
 
@@ -374,7 +474,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
     .action-btn {
       flex: 1;
-      min-width: 90px;
+      min-width: 85px;
       background: rgba(56, 189, 248, 0.12);
       border: 1px solid rgba(56, 189, 248, 0.38);
       color: var(--text-primary);
@@ -395,22 +495,45 @@ HTML_PAGE = r"""<!DOCTYPE html>
       flex-direction: column;
       align-items: center;
       text-align: center;
-      gap: 1rem;
-      padding: 1rem;
+      gap: 0.9rem;
+      padding: 1.1rem;
       background: var(--panel-bg);
       border: 1px solid var(--panel-border);
       border-radius: 16px;
     }
 
+    @keyframes emblemPulse {
+      0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 28px rgba(56, 189, 248, 0.22);
+      }
+      50% {
+        transform: scale(1.035);
+        box-shadow: 0 0 42px rgba(56, 189, 248, 0.42);
+      }
+    }
+
     .kali-emblem-wrap {
-      width: 170px;
-      height: 170px;
+      width: 176px;
+      height: 176px;
       border-radius: 50%;
       display: grid;
       place-items: center;
-      background: radial-gradient(circle, rgba(56, 189, 248, 0.18), rgba(15, 23, 42, 0.92) 72%);
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.2), rgba(15, 23, 42, 0.94) 72%);
       border: 2px solid var(--accent);
-      box-shadow: 0 0 32px rgba(56, 189, 248, 0.22);
+      box-shadow: 0 0 32px rgba(56, 189, 248, 0.24);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .kali-emblem-wrap.pulsing {
+      animation: emblemPulse 3s ease-in-out infinite;
+    }
+
+    .emblem-controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.4rem;
     }
 
     .center-title {
@@ -439,6 +562,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 0.5rem;
       margin-bottom: 0.45rem;
     }
 
@@ -494,7 +618,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       font-size: 0.73rem;
       color: var(--accent);
       white-space: pre-wrap;
-      max-height: 160px;
+      max-height: 170px;
       overflow-y: auto;
     }
 
@@ -509,7 +633,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
   <header class="top-bar">
     <div class="brand-title">
-      <h1>KALI LINUX RECOVERY, ANTIVIRUS &amp; AUDIT WORKBENCH</h1>
+      <h1>
+        KALI LINUX RECOVERY, ANTIVIRUS &amp; AUDIT WORKBENCH
+        <span class="ver-badge">v2.2.3.0</span>
+      </h1>
       <p>Authorized system recovery, antivirus scanning, hash/account audit &amp; disk repair</p>
     </div>
 
@@ -542,38 +669,67 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <button class="swatch" type="button" data-color="#f472b6" style="background:#f472b6" title="Neon Pink"></button>
           <button class="swatch" type="button" data-color="#facc15" style="background:#facc15" title="Amber Gold"></button>
           <button class="swatch" type="button" data-color="#e2e8f0" style="background:#e2e8f0" title="Crisp Silver"></button>
+          <button id="resetColorBtn" class="mini-btn" type="button" title="Reset to Sky Cyan">Reset</button>
         </div>
       </div>
     </div>
   </header>
 
+  <div class="toolbar-strip">
+    <div class="filter-group" role="group" aria-label="Tool filters">
+      <input id="toolSearch" class="search-input" type="search" placeholder="Filter tools by name, tag, or command..." aria-label="Search tools" />
+      <button class="filter-pill active" type="button" data-tag="ALL">All</button>
+      <button class="filter-pill" type="button" data-tag="Antivirus">Antivirus</button>
+      <button class="filter-pill" type="button" data-tag="Credentials">Credentials</button>
+      <button class="filter-pill" type="button" data-tag="Boot">Boot</button>
+      <button class="filter-pill" type="button" data-tag="Filesystem">Filesystem</button>
+      <button class="filter-pill" type="button" data-tag="File Recovery">Recovery</button>
+    </div>
+
+    <div class="ui-controls-right">
+      <button id="checkBinariesBtn" class="mini-btn" type="button">Check Host Binaries</button>
+      <button id="compactToggleBtn" class="mini-btn" type="button">Compact Layout</button>
+      <button id="clearLogBtn" class="mini-btn" type="button">Clear Log</button>
+    </div>
+  </div>
+
   <main class="workbench-grid">
     <section class="side-column" aria-label="Left Recovery and Antivirus Tools">
-      <h2 class="column-heading">Antivirus, Accounts &amp; Boot</h2>
-      <div id="leftToolsList"></div>
+      <h2 class="column-heading">
+        <span>Antivirus, Accounts &amp; Boot</span>
+        <span id="leftCount">0</span>
+      </h2>
+      <div id="leftToolsList" class="side-column"></div>
     </section>
 
     <section class="center-stage" aria-label="Kali Emblem and Tool Inspector">
-      <div class="kali-emblem-wrap" title="Kali Linux Emblem">
-        <svg viewBox="0 0 120 120" width="128" height="128" role="img" aria-label="Kali Dragon Logo">
+      <div id="kaliEmblemWrap" class="kali-emblem-wrap pulsing" title="Kali Linux Dragon Emblem v2.2.3.0">
+        <svg viewBox="0 0 128 128" width="138" height="138" role="img" aria-label="Kali Dragon Logo">
           <defs>
             <linearGradient id="kaliGrad" x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stop-color="currentColor" stop-opacity="1" />
-              <stop offset="100%" stop-color="currentColor" stop-opacity="0.55" />
+              <stop offset="55%" stop-color="currentColor" stop-opacity="0.82" />
+              <stop offset="100%" stop-color="currentColor" stop-opacity="0.45" />
             </linearGradient>
           </defs>
-          <circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="6 4" opacity="0.55" />
+          <circle cx="64" cy="64" r="58" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="7 4" opacity="0.6" />
+          <circle cx="64" cy="64" r="51" fill="none" stroke="currentColor" stroke-width="0.9" opacity="0.28" />
           <path
             fill="url(#kaliGrad)"
-            d="M68 18c-8 4-14 11-16 19-7 1-14 5-18 11-5 7-6 16-3 24-6 3-11 8-14 14 7-1 14-3 19-7 1 6 5 11 11 14-1-5 0-10 3-14 5 5 12 8 19 8 9 0 18-5 23-13 4-6 5-14 3-21 5-3 9-8 11-14-5 1-10 1-15-1-2-7-7-13-14-16 2-5 6-10 12-12-5-2-10-2-14-1zM46 50a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"
+            d="M72 18c-9 4-15 12-17 21-8 1-15 5-20 12-5 8-6 18-3 26-7 3-12 9-15 16 8-1 15-3 21-8 1 7 6 12 12 15-1-6 0-11 4-16 5 5 13 9 21 9 10 0 19-5 25-14 4-7 5-15 3-23 5-3 10-9 12-15-5 1-11 1-16-1-2-8-8-14-15-17 2-6 7-11 13-13-5-2-10-2-15-1zM49 52a3.2 3.2 0 1 1 0 6.4 3.2 3.2 0 0 1 0-6.4z"
           />
-          <text x="60" y="109" text-anchor="middle" fill="currentColor" font-size="11" font-weight="800" letter-spacing="2.5">KALI</text>
+          <text x="64" y="114" text-anchor="middle" fill="currentColor" font-size="11.5" font-weight="800" letter-spacing="3">KALI</text>
         </svg>
+      </div>
+
+      <div class="emblem-controls">
+        <button id="togglePulseBtn" class="mini-btn" type="button">Pulse: ON</button>
+        <button id="telemetryBtn" class="mini-btn" type="button">Host Telemetry</button>
       </div>
 
       <h2 class="center-title">Kali Recovery Hub</h2>
       <p class="center-sub">
-        Select any antivirus, recovery, or audit tool on either side to inspect commands, run a safe folder check, or recolor text.
+        Select any antivirus, recovery, or audit tool on either side to inspect commands, run a safe folder check, or customize text and layout.
       </p>
 
       <div class="inspector-panel">
@@ -595,18 +751,22 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <button id="simulateBtn" class="action-btn" type="button">Preview Output</button>
           <button id="recolorAllBtn" class="action-btn" type="button">Cycle Text Color</button>
         </div>
-        <div id="outputLog" class="output-log">Ready. Click "Run AV Check" to scan a safe folder or "Preview Output" for sample output.</div>
+        <div id="outputLog" class="output-log">[v2.2.3.0] Ready. Click "Run AV Check" to scan a safe folder or "Preview Output" for sample output.</div>
         <div id="statusToast" class="status-toast"></div>
       </div>
     </section>
 
     <section class="side-column" aria-label="Right Disk and Forensic Tools">
-      <h2 class="column-heading">Disk, Filesystem &amp; Forensic</h2>
-      <div id="rightToolsList"></div>
+      <h2 class="column-heading">
+        <span>Disk, Filesystem &amp; Forensic</span>
+        <span id="rightCount">0</span>
+      </h2>
+      <div id="rightToolsList" class="side-column"></div>
     </section>
   </main>
 
   <script>
+    const DEFAULT_COLOR = "#38bdf8";
     const LEFT_TOOLS = [
       {
         id: "clamav-scan",
@@ -629,13 +789,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
         name: "Shadow & Passwd Hash Audit",
         tag: "Credentials",
         desc: "Inspect local accounts from /etc/passwd and password hash entries from /etc/shadow on authorized systems.",
-        cmd: "sudo awk -F: '($2 != "*" && $2 != "!") {print $1":"$2}' /etc/shadow",
+        cmd: "sudo awk -F: '($2 != \"*\" && $2 != \"!\") {print $1\":\"$2}' /etc/shadow",
         preview: "[AUDIT] root:$y$j9T$... (yescrypt) | kali:$y$j9T$... (yescrypt)"
       },
       {
         id: "unshadow-jtr",
         name: "Unshadow + John Audit Prep",
-        tag: "Hash Audit",
+        tag: "Credentials",
         desc: "Combine /etc/passwd and /etc/shadow with unshadow into a restricted file for authorized password audits.",
         cmd: "sudo unshadow /etc/passwd /etc/shadow > ~/authorized_hashes.txt && chmod 600 ~/authorized_hashes.txt",
         preview: "[OK] Exported combined hashes to ~/authorized_hashes.txt (permissions 0600)"
@@ -651,7 +811,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       {
         id: "apt-dpkg-fix",
         name: "APT & DPKG Broken Package Fix",
-        tag: "Packages",
+        tag: "Boot",
         desc: "Clear stale package locks, finish pending dpkg configurations, and fix broken dependencies.",
         cmd: "sudo rm -f /var/lib/dpkg/lock* /var/cache/apt/archives/lock && sudo dpkg --configure -a && sudo apt --fix-broken install -y",
         preview: "[APT] Stale locks removed; package database healthy."
@@ -670,7 +830,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       {
         id: "testdisk-part",
         name: "TestDisk Partition Recovery",
-        tag: "Partitions",
+        tag: "Filesystem",
         desc: "Scan storage devices for lost partitions, rebuild partition tables, and restore boot sectors.",
         cmd: "sudo testdisk /log /dev/sdX",
         preview: "[TESTDISK] Scanning drive geometry for lost Linux/EFI partition headers..."
@@ -686,7 +846,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       {
         id: "ddrescue-clone",
         name: "GNU ddrescue Disk Imaging",
-        tag: "Cloning",
+        tag: "File Recovery",
         desc: "Clone a failing drive to an image file while recording bad sectors in a resumable mapfile.",
         cmd: "sudo ddrescue -f -n /dev/sdX ~/disk_image.img ~/ddrescue.mapfile",
         preview: "[DDRESCUE] Pass 1 complete; mapfile saved to ~/ddrescue.mapfile"
@@ -694,7 +854,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       {
         id: "luks-unlock",
         name: "LUKS Encrypted Volume Check",
-        tag: "Encryption",
+        tag: "Filesystem",
         desc: "Inspect LUKS headers and unlock an encrypted Kali partition for authorized data recovery.",
         cmd: "sudo cryptsetup luksDump /dev/sdXY && sudo cryptsetup open /dev/sdXY kali_recovery",
         preview: "[LUKS] Header verified; unlocked mapping at /dev/mapper/kali_recovery"
@@ -702,7 +862,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       {
         id: "net-diag",
         name: "Network & Interface Recovery",
-        tag: "Network",
+        tag: "Boot",
         desc: "Inspect network interfaces, routing table, DNS resolution, and restart NetworkManager.",
         cmd: "ip -br addr && ip route && sudo systemctl restart NetworkManager",
         preview: "[NET] Interfaces active; default route present; NetworkManager running"
@@ -711,6 +871,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
     const PRESET_COLORS = ["#38bdf8", "#4ade80", "#f472b6", "#facc15", "#e2e8f0", "#fb923c"];
     let swatchIdx = 0;
+    let activeTag = "ALL";
+    let selectedToolId = LEFT_TOOLS[0].id;
+    let telemetryCache = null;
 
     function escapeHtml(str) {
       return String(str)
@@ -729,9 +892,17 @@ HTML_PAGE = r"""<!DOCTYPE html>
       } catch (_) {}
     }
 
+    function matchesFilter(tool, query) {
+      const tagOk = activeTag === "ALL" || tool.tag === activeTag;
+      if (!tagOk) return false;
+      if (!query) return true;
+      const hay = `${tool.name} ${tool.tag} ${tool.desc} ${tool.cmd}`.toLowerCase();
+      return hay.includes(query);
+    }
+
     function renderToolCard(tool) {
       const card = document.createElement("div");
-      card.className = "tool-card";
+      card.className = "tool-card" + (tool.id === selectedToolId ? " active" : "");
       card.dataset.toolId = tool.id;
       card.innerHTML = `
         <div class="tool-header">
@@ -756,7 +927,32 @@ HTML_PAGE = r"""<!DOCTYPE html>
       return card;
     }
 
+    function renderAllTools() {
+      const query = document.getElementById("toolSearch").value.trim().toLowerCase();
+      const leftFiltered = LEFT_TOOLS.filter((t) => matchesFilter(t, query));
+      const rightFiltered = RIGHT_TOOLS.filter((t) => matchesFilter(t, query));
+
+      const leftContainer = document.getElementById("leftToolsList");
+      const rightContainer = document.getElementById("rightToolsList");
+      leftContainer.innerHTML = "";
+      rightContainer.innerHTML = "";
+
+      leftFiltered.forEach((t) => leftContainer.appendChild(renderToolCard(t)));
+      rightFiltered.forEach((t) => rightContainer.appendChild(renderToolCard(t)));
+
+      document.getElementById("leftCount").textContent = String(leftFiltered.length);
+      document.getElementById("rightCount").textContent = String(rightFiltered.length);
+
+      if (!leftFiltered.length) {
+        leftContainer.innerHTML = `<div class="tool-card"><p class="tool-desc">No matching tools on left pane.</p></div>`;
+      }
+      if (!rightFiltered.length) {
+        rightContainer.innerHTML = `<div class="tool-card"><p class="tool-desc">No matching tools on right pane.</p></div>`;
+      }
+    }
+
     function selectTool(tool) {
+      selectedToolId = tool.id;
       document.querySelectorAll(".tool-card").forEach((el) => {
         el.classList.toggle("active", el.dataset.toolId === tool.id);
       });
@@ -795,6 +991,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         const res = await fetch("/api/telemetry", { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
+          telemetryCache = data;
           if (data.ip) ipInput.value = data.ip;
           if (data.location) document.getElementById("locationDisplay").textContent = data.location;
           return;
@@ -820,16 +1017,56 @@ ${data.output || ""}`;
       }
     }
 
-    const leftContainer = document.getElementById("leftToolsList");
-    const rightContainer = document.getElementById("rightToolsList");
-    LEFT_TOOLS.forEach((t) => leftContainer.appendChild(renderToolCard(t)));
-    RIGHT_TOOLS.forEach((t) => rightContainer.appendChild(renderToolCard(t)));
+    async function checkHostBinaries() {
+      const logEl = document.getElementById("outputLog");
+      logEl.textContent = "Checking host security & recovery binaries...";
+      try {
+        const res = await fetch("/api/tools", { cache: "no-store" });
+        const data = await res.json();
+        const entries = Object.entries(data.binaries || {})
+          .map(([bin, ok]) => `${ok ? "[INSTALLED]" : "[MISSING]  "} ${bin}`)
+          .join("\n");
+        logEl.textContent = `Workbench v${data.version} — Host Binary Check:\n\n${entries}`;
+        document.getElementById("statusToast").textContent = "Host binary check complete";
+      } catch (err) {
+        logEl.textContent = `Binary check failed: ${err}`;
+      }
+    }
+
+    function showHostTelemetry() {
+      const d = telemetryCache || {};
+      const lines = [
+        `Workbench Version : v2.2.3.0`,
+        `Location        : ${d.location || document.getElementById("locationDisplay").textContent}`,
+        `IP Address      : ${d.ip || document.getElementById("ipInput").value}`,
+        `Hostname        : ${d.hostname || "local"}`,
+        `OS / Kernel     : ${d.os || navigator.platform}`,
+        `UTC Timestamp   : ${d.timestamp_utc || new Date().toISOString()}`
+      ];
+      document.getElementById("outputLog").textContent = lines.join("\n");
+      document.getElementById("statusToast").textContent = "Displayed host telemetry";
+    }
+
+    renderAllTools();
     selectTool(LEFT_TOOLS[0]);
+
+    document.getElementById("toolSearch").addEventListener("input", renderAllTools);
+    document.querySelectorAll(".filter-pill").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        activeTag = pill.dataset.tag;
+        document.querySelectorAll(".filter-pill").forEach((p) => p.classList.toggle("active", p === pill));
+        renderAllTools();
+      });
+    });
 
     const colorPicker = document.getElementById("colorPicker");
     colorPicker.addEventListener("input", (e) => applyTextColor(e.target.value));
     document.querySelectorAll(".swatch").forEach((btn) => {
       btn.addEventListener("click", () => applyTextColor(btn.dataset.color));
+    });
+    document.getElementById("resetColorBtn").addEventListener("click", () => {
+      applyTextColor(DEFAULT_COLOR);
+      document.getElementById("statusToast").textContent = `Reset text color to ${DEFAULT_COLOR}`;
     });
     document.getElementById("recolorAllBtn").addEventListener("click", () => {
       swatchIdx = (swatchIdx + 1) % PRESET_COLORS.length;
@@ -841,6 +1078,27 @@ ${data.output || ""}`;
       const saved = localStorage.getItem("kali_workbench_color");
       if (saved) applyTextColor(saved);
     } catch (_) {}
+
+    document.getElementById("togglePulseBtn").addEventListener("click", (e) => {
+      const wrap = document.getElementById("kaliEmblemWrap");
+      const nowPulsing = wrap.classList.toggle("pulsing");
+      e.currentTarget.textContent = `Pulse: ${nowPulsing ? "ON" : "OFF"}`;
+      document.getElementById("statusToast").textContent = `Emblem pulse ${nowPulsing ? "enabled" : "paused"}`;
+    });
+
+    document.getElementById("telemetryBtn").addEventListener("click", showHostTelemetry);
+    document.getElementById("checkBinariesBtn").addEventListener("click", checkHostBinaries);
+
+    document.getElementById("compactToggleBtn").addEventListener("click", (e) => {
+      const isCompact = document.body.classList.toggle("compact-mode");
+      e.currentTarget.textContent = isCompact ? "Normal Layout" : "Compact Layout";
+      document.getElementById("statusToast").textContent = `Switched to ${isCompact ? "compact" : "normal"} spacing`;
+    });
+
+    document.getElementById("clearLogBtn").addEventListener("click", () => {
+      document.getElementById("outputLog").textContent = "";
+      document.getElementById("statusToast").textContent = "Cleared output log";
+    });
 
     document.getElementById("copyInspectorBtn").addEventListener("click", () => {
       const cmd = document.getElementById("inspectorCmd").textContent;
@@ -893,9 +1151,22 @@ class KaliWorkbenchHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(
                 200,
                 {
+                    "version": VERSION,
                     "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                     "ip": self._client_ip(),
                     "location": DEFAULT_LOCATION,
+                    "hostname": socket.gethostname(),
+                    "os": f"{platform.system()} {platform.release()}",
+                },
+            )
+            return
+
+        if parsed.path == "/api/tools":
+            self._send_json(
+                200,
+                {
+                    "version": VERSION,
+                    "binaries": get_installed_binaries(),
                 },
             )
             return
@@ -926,7 +1197,10 @@ class ReusableThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPS
 
 def main() -> None:
     with ReusableThreadingHTTPServer((HOST, PORT), KaliWorkbenchHandler) as httpd:
-        print(f"Kali Recovery & Antivirus Workbench running at http://{HOST}:{PORT} (Location: {DEFAULT_LOCATION})")
+        print(
+            f"Kali Recovery & Antivirus Workbench v{VERSION} running at "
+            f"http://{HOST}:{PORT} (Location: {DEFAULT_LOCATION})"
+        )
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
