@@ -182,6 +182,72 @@ Position: **CEO**
 
 ---
 
+
+
+
+
+
+
+<p align="center"> <img src="banner.svg" alt="THE SHADOW" width="100%"> </p>
+THE SHADOW — v3.1 NIGHTFALL
+
+OSINT + defensive security console for the terminal. Made by Elijah Atienza · Company: tokemekiai · Stand: CEO
+
+57 tools in 6 categories, all built on public information services and your own machine. Every tool has built-in test data and in-app help.
+
+Categories
+#	Category	Examples
+01	Network & DNS	IP lookup, DNS over HTTPS, RDAP, CIDR calculator, host diagnostics
+02	Web & Profiles	Username checker, header audit, TLS inspector, redirect tracer
+03	Phone Metadata	Validation, formats, carrier label, region, time zones
+04	Crypto & Encoding	Hashing, Base64, JWT decoder, password strength, HMAC
+05	Data & Text	Timestamp converter, regex tester, IOC extractor, defang
+06	System & Session	USB inventory, localhost server, listening ports, report export
+Install
+bash
+pip install requests phonenumbers
+python3 the_shadow.py
+
+Tested for Kali / Debian terminals. Python 3.9+.
+
+Controls
+Input	Action
+NN	Run tool NN with your own input
+NNt	Run tool NN with built-in test data
+98	Self-test every tool in the category (global on main menu)
+99	Help for every tool (99 05 = tool 05 only)
+00	Back / exit
+
+Tip: use a terminal at least 36 rows tall to see the full eye logo on the menus.
+
+Scope and limits
+Uses public information services and public profile URLs only.
+Phone analysis is metadata only. It does not reveal identity, live location, or device activity.
+IP geolocation is approximate and identifies a network, not a person.
+Host diagnostics are DNS and TCP connect checks. Only test systems you own or are authorized to test.
+No brute-force, exploitation, or private-data tools.
+GitHub repo settings
+
+Description: OSINT + defensive security terminal console: 57 tools for DNS, web, phone metadata, crypto and data analysis.
+
+Topics: osint cybersecurity kali-linux python terminal cli dns blue-team security-tools phonenumbers
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ### THE SHADOW
 **See the public. Understand the data. Respect the privacy.**
 
