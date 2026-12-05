@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.png" width="100%" alt="THE SHADOW">
+  <img src="assets/banner.gif" width="100%" alt="THE SHADOW">
 </p>
 ◈ THE SHADOW
 
