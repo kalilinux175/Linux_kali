@@ -37,70 +37,138 @@ AUTHOR_INFO = {
     "name": "Elijah Atienza",
     "role": "CEO of TokemekiAi",
     "facebook_group": "https://www.facebook.com/groups/1838033610428997",
+    "facebook_profile": "https://www.facebook.com/groups/1838033610428997/user/61597279555344",
+    "youtube": "https://www.youtube.com/@Theshadow175",
+    "tiktok": "https://www.tiktok.com/@theshadow.exe175",
     "github": "https://github.com/kalilinux175",
 }
 
-AUTHORIZATION_NOTICE = (
-    "AUTHORIZED FORENSICS USE ONLY: Scan only images and files you own or have "
-    "explicit authorization to inspect."
-)
-
-MINI_DRAGON = [
-    "     ..,;:ccc,.       ",
-    "   ......''';lxO.     ",
-    "......''.....,:ld;    ",
-    "     .';;;:::;,,.x,   ",
-    " ..'''.      0Xxoc:,. ",
-    " ..         ,ONkc;,;co",
-    "            OMo      '",
-    "             ;XO,     ",
-    "               ,d0Odlc",
-    "                   ..'",
+KALI_DRAGON = [
+    "..............                                     ",
+    "            ..,;:ccc,.                             ",
+    "          ......''';lxO.                           ",
+    ".....''''..........,:ld;                           ",
+    "           .';;;:::;,,.x,                          ",
+    "      ..'''.            0Xxoc:,.  ...              ",
+    "  ....                ,ONkc;,;cokOdc',.            ",
+    " .                   OMo           ':ddo.          ",
+    "                    dMc               :OO;         ",
+    "                    0M.                 .:o.       ",
+    "                    ;Wd                            ",
+    "                     ;XO,                          ",
+    "                       ,d0Odlc;,..                 ",
+    "                           ..',;:cdOOd::,.         ",
+    "                                    .:d;.':;.      ",
+    "                                       'd,  .'     ",
+    "                                         ;l   ..   ",
+    "                                          .o       ",
+    "                                            c      ",
+    "                                            .'     ",
+    "                                             .     ",
 ]
 
+TERMS_AND_WARNINGS = (
+    "[bold red]WARNING:[/bold red] Unauthorized scanning, extraction, or inspection of private, "
+    "restricted, or third-party files without explicit permission may violate laws and policies.\n"
+    "[bold yellow]TERMS & CONDITIONS:[/bold yellow] By running IMAGE SCANNER, you agree to use this "
+    "tool strictly for lawful cybersecurity, forensic, or educational purposes on files you own "
+    "or are authorized to examine. Provided AS-IS without warranty; the user bears full "
+    "responsibility for compliance with applicable laws.\n"
+    f"[bold cyan]AUTHORIZED BY:[/bold cyan] [bold white]{AUTHOR_INFO['name']}[/bold white], "
+    f"CEO of [bold magenta]TokemekiAi[/bold magenta]."
+)
 
-def render_mini_dragon(highlight_row: int | None = None) -> Text:
+
+def render_dragon(
+    primary_style: str = "bold bright_blue",
+    accent_style: str = "bold bright_cyan",
+    scan_row: int | None = None,
+) -> Text:
     art = Text()
-    for i, line in enumerate(MINI_DRAGON):
-        style = "bold bright_cyan" if highlight_row is not None and i == highlight_row else "bold bright_blue"
-        art.append(line + "\n", style=style)
+    for idx, line in enumerate(KALI_DRAGON):
+        row_style = accent_style if scan_row is not None and abs(idx - scan_row) <= 1 else primary_style
+        art.append(line + "\n", style=row_style)
     return art
 
 
-def show_header() -> None:
-    with Live(console=console, refresh_per_second=12, transient=True) as live:
-        for row in range(len(MINI_DRAGON)):
-            header_box = Panel(
-                Align.center(
-                    Group(
-                        Align.center(render_mini_dragon(highlight_row=row)),
-                        Text("\nIMAGE SCANNER • MANUAL MODE", style="bold cyan"),
-                        Text(f"{AUTHOR_INFO['name']} ({AUTHOR_INFO['role']})", style="dim"),
-                    )
-                ),
-                border_style="cyan",
-                box=box.ROUNDED,
-                width=58,
-                padding=(0, 1),
-            )
-            live.update(Align.center(header_box))
-            time.sleep(0.045)
-
-    static_header = Panel(
+def build_header_panel(
+    border_style: str = "bright_blue",
+    primary_style: str = "bold bright_blue",
+    accent_style: str = "bold bright_cyan",
+    scan_row: int | None = None,
+    badge: str = "◆",
+) -> Align:
+    content = Group(
+        Align.center(render_dragon(primary_style, accent_style, scan_row=scan_row)),
         Align.center(
-            Group(
-                Align.center(render_mini_dragon()),
-                Text("\nIMAGE SCANNER • MANUAL MODE", style="bold cyan"),
-                Text(f"{AUTHOR_INFO['name']} ({AUTHOR_INFO['role']})", style="dim"),
-                Text(AUTHORIZATION_NOTICE, style="red"),
+            Text.from_markup(
+                f"\n[bold cyan]{badge} IMAGE SCANNER — MANUAL MODE {badge}[/bold cyan]\n"
+                f"[bold white]Authorized by {AUTHOR_INFO['name']} (CEO of TokemekiAi)[/bold white]"
             )
         ),
-        border_style="bright_blue",
+    )
+    panel = Panel(
+        Align.center(content),
+        title="[bold magenta]KALI FORENSIC ENGINE[/bold magenta]",
+        border_style=border_style,
+        box=box.DOUBLE_EDGE,
+        width=84,
+        padding=(0, 2),
+    )
+    return Align.center(panel)
+
+
+def show_header() -> None:
+    borders = ["cyan", "bright_cyan", "bright_blue", "magenta", "bright_magenta"]
+    spinners = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+
+    with Live(console=console, refresh_per_second=16, transient=True) as live:
+        for step in range(26):
+            live.update(
+                build_header_panel(
+                    border_style=borders[step % len(borders)],
+                    primary_style="bold bright_blue" if step % 2 == 0 else "bold blue",
+                    accent_style="bold bright_white" if step % 5 == 0 else "bold bright_cyan",
+                    scan_row=step % len(KALI_DRAGON),
+                    badge=spinners[step % len(spinners)],
+                )
+            )
+            time.sleep(0.055)
+
+    console.print(
+        build_header_panel(
+            border_style="bright_cyan",
+            primary_style="bold bright_blue",
+            accent_style="bold cyan",
+            scan_row=None,
+            badge="◆",
+        )
+    )
+
+    terms_panel = Panel(
+        Align.center(Text.from_markup(TERMS_AND_WARNINGS)),
+        title="[bold red]TERMS, CONDITIONS & AUTHORIZATION NOTICE[/bold red]",
+        border_style="red",
         box=box.ROUNDED,
-        width=66,
+        width=92,
+        padding=(0, 2),
+    )
+    console.print(Align.center(terms_panel))
+
+    links_panel = Panel(
+        Align.center(
+            f"[bold yellow]GitHub:[/bold yellow] {AUTHOR_INFO['github']}  |  "
+            f"[bold yellow]Facebook Group:[/bold yellow] {AUTHOR_INFO['facebook_group']}\n"
+            f"[bold yellow]YouTube:[/bold yellow] {AUTHOR_INFO['youtube']}  |  "
+            f"[bold yellow]TikTok:[/bold yellow] {AUTHOR_INFO['tiktok']}"
+        ),
+        title="[bold cyan]AUTHOR & TOKEMEKIAI CHANNELS[/bold cyan]",
+        border_style="bright_blue",
+        box=box.SIMPLE_HEAVY,
+        width=92,
         padding=(0, 1),
     )
-    console.print(Align.center(static_header))
+    console.print(Align.center(links_panel))
 
 
 def compute_hashes(file_path: Path) -> dict[str, str]:
@@ -279,21 +347,33 @@ def run_optional_cli_tools(file_path: Path) -> dict[str, str]:
 
 def animate_scan(file_name: str) -> None:
     steps = [
-        "Hashing file...",
-        "Reading EXIF & GPS...",
-        "Checking IP indicators...",
-        "Analyzing RGB & entropy...",
-        "Running CLI hooks...",
+        ("Computing MD5 / SHA-1 / SHA-256 hashes", "cyan"),
+        ("Extracting EXIF tags, timestamps & GPS", "bright_cyan"),
+        ("Scanning metadata & chunks for IPv4 strings", "bright_blue"),
+        ("Calculating RGB stats, entropy & trailing bytes", "magenta"),
+        ("Checking external Kali tools (exiftool / binwalk)", "green"),
     ]
-    with Live(console=console, refresh_per_second=12, transient=True) as live:
-        for step in steps:
+    total_ticks = len(steps) * 3
+    with Live(console=console, refresh_per_second=14, transient=True) as live:
+        tick_num = 0
+        for label, color in steps:
             for _ in range(3):
+                tick_num += 1
+                pct = int((tick_num / total_ticks) * 100)
+                filled = int((tick_num / total_ticks) * 24)
+                bar = "▰" * filled + "▱" * (24 - filled)
                 card = Panel(
-                    Align.center(Spinner("dots", text=Text(f" {step}", style="bold cyan"))),
-                    title=f"[white]{file_name}[/white]",
-                    border_style="cyan",
-                    box=box.ROUNDED,
-                    width=48,
+                    Align.center(
+                        Group(
+                            Spinner("dots12", text=Text(f" {label}", style=f"bold {color}")),
+                            Text(f"\n{bar} {pct}%", style=f"bold {color}"),
+                        )
+                    ),
+                    title=f"[bold white]SCANNING: {file_name}[/bold white]",
+                    border_style=color,
+                    box=box.DOUBLE,
+                    width=64,
+                    padding=(0, 2),
                 )
                 live.update(Align.center(card))
                 time.sleep(0.05)
@@ -316,12 +396,12 @@ def scan_image(file_path: Path) -> None:
         "trailing_bytes": 0,
     }
     meta_info = {
-        "device_make": "Unknown",
-        "device_model": "Unknown",
-        "software": "Unknown",
-        "datetime_original": "Unknown",
-        "datetime_digitized": "Unknown",
-        "gps_coords": "Unknown",
+        "device_make": "Not found",
+        "device_model": "Not found",
+        "software": "Not found",
+        "datetime_original": "Not found",
+        "datetime_digitized": "Not found",
+        "gps_coords": "Not embedded in EXIF",
         "maps_link": "N/A",
         "embedded_ips": [],
     }
@@ -342,32 +422,32 @@ def scan_image(file_path: Path) -> None:
     cli_tools = run_optional_cli_tools(file_path)
 
     table = Table(
-        title=f"Report — {file_path.name}",
+        title=f"Forensic Report — {file_path.name}",
         box=box.ROUNDED,
         border_style="bright_blue",
         header_style="bold magenta",
         show_lines=True,
-        width=84,
+        width=92,
     )
-    table.add_column("Field", style="bold cyan", no_wrap=True, width=22)
-    table.add_column("Value", style="white")
+    table.add_column("Category", style="bold cyan", no_wrap=True, width=22)
+    table.add_column("Findings", style="white")
 
-    table.add_row("Path & Size", f"{file_path.resolve()} ({stat_info.st_size:,} bytes)")
-    table.add_row("Image Info", f"{img_format} | {img_mode} | {img_size}")
+    table.add_row("File & Size", f"{file_path.resolve()} ({stat_info.st_size:,} bytes)")
+    table.add_row("Image Info", f"{img_format} | Mode: {img_mode} | Resolution: {img_size}")
     table.add_row(
         "Timestamps",
         f"Modified: {datetime.fromtimestamp(stat_info.st_mtime)} | Changed: {datetime.fromtimestamp(stat_info.st_ctime)}",
     )
     table.add_row(
         "Device / Software",
-        f"Make: {meta_info['device_make']} | Model: {meta_info['device_model']} | SW: {meta_info['software']}",
+        f"Make: {meta_info['device_make']} | Model: {meta_info['device_model']} | Software: {meta_info['software']}",
     )
     table.add_row(
         "EXIF Time",
         f"Original: {meta_info['datetime_original']} | Digitized: {meta_info['datetime_digitized']}",
     )
     table.add_row(
-        "GPS",
+        "GPS Location",
         f"{meta_info['gps_coords']}"
         + (f"\nMap: {meta_info['maps_link']}" if meta_info["maps_link"] != "N/A" else ""),
     )
@@ -382,13 +462,17 @@ def scan_image(file_path: Path) -> None:
     table.add_row(
         "RGB & Stego",
         f"Mean RGB: {stego_info['mean_rgb']} | StdDev: {stego_info['std_rgb']}\n"
-        f"File Entropy: {stego_info['file_entropy']}/8.0 | LSB Entropy: {stego_info['lsb_entropy']}/8.0\n"
+        f"File Entropy: {stego_info['file_entropy']} / 8.0 | LSB Entropy: {stego_info['lsb_entropy']} / 8.0\n"
         f"Trailing Bytes: {stego_info['trailing_bytes']}",
     )
-    table.add_row("CLI Tools", " | ".join(f"{k}: {v}" for k, v in cli_tools.items()))
+    table.add_row("Kali CLI Tools", " | ".join(f"{k}: {v}" for k, v in cli_tools.items()))
 
     console.print(Align.center(table))
-    console.print()
+    console.print(
+        Align.center(
+            f"[dim]Authorized by {AUTHOR_INFO['name']} (CEO of TokemekiAi)[/dim]\n"
+        )
+    )
 
 
 def list_images(folder: Path) -> list[Path]:
@@ -400,19 +484,20 @@ def list_images(folder: Path) -> list[Path]:
 
 def display_image_picker(images: list[Path]) -> None:
     picker = Table(
-        title=f"Images in ./{WATCH_FOLDER.name}",
-        box=box.SIMPLE_HEAVY,
+        title=f"Available Images in ./{WATCH_FOLDER.name}",
+        box=box.DOUBLE_EDGE,
         border_style="cyan",
         header_style="bold yellow",
-        width=72,
+        width=80,
     )
     picker.add_column("#", style="bold cyan", justify="right", width=4)
     picker.add_column("Filename", style="bold white")
+    picker.add_column("Ext", style="bold magenta", justify="center", width=8)
     picker.add_column("Size", style="dim", justify="right", width=12)
 
     for idx, img_path in enumerate(images, start=1):
         size_kb = f"{img_path.stat().st_size / 1024:.1f} KB"
-        picker.add_row(str(idx), img_path.name, size_kb)
+        picker.add_row(str(idx), img_path.name, img_path.suffix.lower(), size_kb)
 
     console.print(Align.center(picker))
 
@@ -467,8 +552,8 @@ def main() -> None:
         display_image_picker(images)
         console.print(
             Align.center(
-                "[dim]Pick number(s) like [bold]1[/bold] or [bold]1,3[/bold] or [bold]1-3[/bold], "
-                "[bold]all[/bold] for every image, [bold]r[/bold] to refresh, [bold]q[/bold] to quit.[/dim]"
+                "[dim]Pick one or more (e.g. [bold]1[/bold], [bold]1,2[/bold], [bold]1-3[/bold], "
+                "[bold]all[/bold]) • [bold]r[/bold] to refresh • [bold]q[/bold] to quit[/dim]"
             )
         )
         raw = console.input("[bold green]Select image(s) to scan: [/bold green]")
