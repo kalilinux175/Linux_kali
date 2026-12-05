@@ -5,6 +5,7 @@ Author: Elijah Atienza (CEO of TokemekiAi)
 """
 
 import hashlib
+import itertools
 import math
 import re
 import shutil
@@ -17,10 +18,11 @@ from pathlib import Path
 from PIL import ExifTags, Image, ImageStat
 from rich import box
 from rich.align import Align
-from rich.console import Console
+from rich.console import Console, Group
 from rich.live import Live
 from rich.panel import Panel
 from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn
+from rich.spinner import Spinner
 from rich.table import Table
 from rich.text import Text
 from watchdog.events import FileSystemEventHandler
@@ -51,32 +53,28 @@ AUTHORIZATION_NOTICE = (
     "are prohibited."
 )
 
-BLUE = "\033[0;34m"
-CYAN = "\033[0;36m"
-NC = "\033[0m"
-
-KALI_DRAGON = [
-    f"{BLUE}..............                                     {NC}",
-    f"{BLUE}            ..,;:ccc,.                             {NC}",
-    f"{BLUE}          ......''';lxO.                           {NC}",
-    f"{BLUE}.....''''..........,:ld;                           {NC}",
-    f"{BLUE}           .';;;:::;,,.x,                          {NC}",
-    f"{BLUE}      ..'''.            0Xxoc:,.  ...              {NC}",
-    f"{BLUE}  ....                ,ONkc;,;cokOdc',.            {NC}",
-    f"{BLUE} .                   OMo           ':ddo.          {NC}",
-    f"{BLUE}                    dMc               :OO;         {NC}",
-    f"{BLUE}                    0M.                 .:o.       {NC}",
-    f"{BLUE}                    ;Wd                            {NC}",
-    f"{BLUE}                     ;XO,                          {NC}",
-    f"{BLUE}                       ,d0Odlc;,..                 {NC}",
-    f"{BLUE}                           ..',;:cdOOd::,.         {NC}",
-    f"{BLUE}                                    .:d;.':;.      {NC}",
-    f"{BLUE}                                       'd,  .'     {NC}",
-    f"{BLUE}                                         ;l   ..   {NC}",
-    f"{BLUE}                                          .o       {NC}",
-    f"{BLUE}                                            c      {NC}",
-    f"{BLUE}                                            .'     {NC}",
-    f"{BLUE}                                             .     {NC}",
+KALI_DRAGON_ART = [
+    "..............                                     ",
+    "            ..,;:ccc,.                             ",
+    "          ......''';lxO.                           ",
+    ".....''''..........,:ld;                           ",
+    "           .';;;:::;,,.x,                          ",
+    "      ..'''.            0Xxoc:,.  ...              ",
+    "  ....                ,ONkc;,;cokOdc',.            ",
+    " .                   OMo           ':ddo.          ",
+    "                    dMc               :OO;         ",
+    "                    0M.                 .:o.       ",
+    "                    ;Wd                            ",
+    "                     ;XO,                          ",
+    "                       ,d0Odlc;,..                 ",
+    "                           ..',;:cdOOd::,.         ",
+    "                                    .:d;.':;.      ",
+    "                                       'd,  .'     ",
+    "                                         ;l   ..   ",
+    "                                          .o       ",
+    "                                            c      ",
+    "                                            .'     ",
+    "                                             .     ",
 ]
 
 LEFT_TOOLS = [
@@ -96,19 +94,33 @@ RIGHT_TOOLS = [
 ]
 
 
-def build_dragon_side_stage(border_color: str = "cyan") -> Table:
-    """Places tools on the left and right sides with KALI_DRAGON in the middle."""
+def colorize_dragon(primary_color: str, accent_color: str, pulse_row: int | None = None) -> Text:
+    """Renders the Kali dragon with a subtle vertical scanline shimmer."""
+    text = Text()
+    for idx, line in enumerate(KALI_DRAGON_ART):
+        row_color = accent_color if pulse_row is not None and abs(idx - pulse_row) <= 1 else primary_color
+        text.append(line + "\n", style=row_color)
+    return text
+
+
+def build_dragon_side_stage(
+    border_color: str = "cyan",
+    dragon_color: str = "bright_blue",
+    accent_color: str = "bright_cyan",
+    pulse_row: int | None = None,
+    spinner_frame: str = "⠋",
+) -> Align:
+    """Places tools on the left and right sides with the Kali dragon centered in the middle."""
     stage = Table(
         box=box.DOUBLE_EDGE,
         border_style=border_color,
-        expand=True,
         show_header=True,
         header_style="bold magenta",
-        padding=(0, 1),
+        padding=(0, 2),
     )
-    stage.add_column("LEFT TOOLS", style="bold green", ratio=1)
-    stage.add_column("KALI DRAGON (CENTER)", justify="center", ratio=2)
-    stage.add_column("RIGHT TOOLS", style="bold yellow", ratio=1)
+    stage.add_column("LEFT TOOLS", style="bold green", width=36)
+    stage.add_column("KALI DRAGON CORE", justify="center", width=54)
+    stage.add_column("RIGHT TOOLS", style="bold yellow", width=36)
 
     left_block = "\n".join(
         f"[bold white]{name}[/bold white]\n[dim]{desc}[/dim]" for name, desc in LEFT_TOOLS
@@ -117,52 +129,80 @@ def build_dragon_side_stage(border_color: str = "cyan") -> Table:
         f"[bold white]{name}[/bold white]\n[dim]{desc}[/dim]" for name, desc in RIGHT_TOOLS
     )
 
-    dragon_ansi = Text.from_ansi("\n".join(KALI_DRAGON))
-    footer_ansi = Text.from_ansi(
-        f"\n{CYAN}IMAGE SCANNER{NC} — {AUTHOR_INFO['name']} ({AUTHOR_INFO['role']})"
+    dragon_rendered = colorize_dragon(dragon_color, accent_color, pulse_row=pulse_row)
+    title_line = Text.from_markup(
+        f"\n[bold cyan]{spinner_frame} IMAGE SCANNER v2.0[/bold cyan] "
+        f"[bold white]—[/bold white] [bold bright_magenta]{AUTHOR_INFO['name']}[/bold bright_magenta]\n"
+        f"[dim]{AUTHOR_INFO['role']} • Forensic & Stego Engine[/dim]"
     )
 
-    center_group = Align.center(dragon_ansi)
-    center_caption = Align.center(footer_ansi)
+    center_group = Group(
+        Align.center(dragon_rendered),
+        Align.center(title_line),
+    )
 
-    # Combine rendered dragon art + caption inside a single cell via Rich renderables
-    from rich.console import Group
-
-    stage.add_row(left_block, Group(center_group, center_caption), right_block)
-    return stage
+    stage.add_row(left_block, center_group, right_block)
+    return Align.center(stage)
 
 
 def print_banner_and_auth() -> None:
-    borders = ["cyan", "bright_cyan", "bright_blue", "magenta"]
-    with Live(console=console, refresh_per_second=8, transient=True) as live:
-        for b_col in borders:
-            live.update(build_dragon_side_stage(b_col))
-            time.sleep(0.16)
+    borders = ["cyan", "bright_cyan", "bright_blue", "magenta", "bright_magenta", "cyan"]
+    dragon_colors = ["blue", "bright_blue", "cyan", "bright_cyan", "bright_blue", "blue"]
+    spinner_frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 
-    console.print(build_dragon_side_stage("cyan"))
+    with Live(console=console, refresh_per_second=16, transient=True) as live:
+        for step in range(28):
+            b_col = borders[step % len(borders)]
+            d_col = dragon_colors[step % len(dragon_colors)]
+            a_col = "bright_white" if step % 4 == 0 else "bright_cyan"
+            pulse_row = step % len(KALI_DRAGON_ART)
+            sp_frame = spinner_frames[step % len(spinner_frames)]
+            live.update(
+                build_dragon_side_stage(
+                    border_color=b_col,
+                    dragon_color=d_col,
+                    accent_color=a_col,
+                    pulse_row=pulse_row,
+                    spinner_frame=sp_frame,
+                )
+            )
+            time.sleep(0.06)
 
     console.print(
-        Panel(
+        build_dragon_side_stage(
+            border_color="bright_cyan",
+            dragon_color="bright_blue",
+            accent_color="cyan",
+            pulse_row=None,
+            spinner_frame="◆",
+        )
+    )
+
+    community_panel = Panel(
+        Align.center(
             f"[bold yellow]Facebook Group:[/bold yellow] {AUTHOR_INFO['facebook_group']}\n"
             f"[bold yellow]Facebook User:[/bold yellow]  {AUTHOR_INFO['facebook_profile']}\n"
             f"[bold yellow]YouTube:[/bold yellow]        {AUTHOR_INFO['youtube']}\n"
             f"[bold yellow]TikTok:[/bold yellow]         {AUTHOR_INFO['tiktok']}\n"
-            f"[bold yellow]GitHub:[/bold yellow]         {AUTHOR_INFO['github']}",
-            title="[bold cyan]COMMUNITY & AUTHOR CHANNELS[/bold cyan]",
-            border_style="bright_blue",
-            box=box.ROUNDED,
-            padding=(0, 2),
-        )
+            f"[bold yellow]GitHub:[/bold yellow]         {AUTHOR_INFO['github']}"
+        ),
+        title="[bold cyan]COMMUNITY & AUTHOR CHANNELS[/bold cyan]",
+        border_style="bright_blue",
+        box=box.ROUNDED,
+        padding=(0, 2),
+        width=96,
     )
+    console.print(Align.center(community_panel))
 
-    console.print(
-        Panel(
-            f"[bold red]AUTHORIZATION & COMPLIANCE NOTICE[/bold red]\n[white]{AUTHORIZATION_NOTICE}[/white]",
-            border_style="red",
-            box=box.HEAVY,
-            padding=(0, 2),
-        )
+    auth_panel = Panel(
+        Align.center(f"[white]{AUTHORIZATION_NOTICE}[/white]"),
+        title="[bold red]AUTHORIZATION & COMPLIANCE NOTICE[/bold red]",
+        border_style="red",
+        box=box.HEAVY,
+        padding=(0, 2),
+        width=96,
     )
+    console.print(Align.center(auth_panel))
 
 
 def compute_hashes(file_path: Path) -> dict[str, str]:
@@ -260,6 +300,15 @@ def parse_exif_and_location(img: Image.Image) -> dict:
     return info
 
 
+def extract_rgb_sample(rgb_img: Image.Image, limit: int = 200000):
+    """Uses Pillow's get_flattened_data() without deprecation warnings."""
+    if hasattr(rgb_img, "get_flattened_data"):
+        flat_iter = rgb_img.get_flattened_data()
+    else:
+        flat_iter = rgb_img.getdata()
+    return list(itertools.islice(flat_iter, limit))
+
+
 def analyze_pixels_and_stego(img: Image.Image, file_path: Path) -> dict:
     rgb = img.convert("RGB")
     stat = ImageStat.Stat(rgb)
@@ -269,7 +318,7 @@ def analyze_pixels_and_stego(img: Image.Image, file_path: Path) -> dict:
     raw_bytes = file_path.read_bytes()
     file_entropy = shannon_entropy(raw_bytes)
 
-    pixels = list(rgb.getdata())[:200000]
+    pixels = extract_rgb_sample(rgb, limit=200000)
     lsb_stream = bytes(((r & 1) << 2) | ((g & 1) << 1) | (b & 1) for r, g, b in pixels)
     lsb_entropy = shannon_entropy(lsb_stream)
 
@@ -333,33 +382,46 @@ def run_optional_cli_tools(file_path: Path) -> dict[str, str]:
     return results
 
 
+def animate_scan_stages(file_name: str) -> None:
+    """Displays an animated centered stage while scanning a target image."""
+    stages = [
+        ("Hashing file stream (MD5 / SHA-1 / SHA-256)", "cyan"),
+        ("Parsing EXIF tags, timestamps & GPS coordinates", "bright_cyan"),
+        ("Inspecting metadata & chunks for IPv4 strings", "bright_blue"),
+        ("Calculating RGB stats, entropy & EOF trailing bytes", "magenta"),
+        ("Checking external forensic tools (exiftool / binwalk)", "green"),
+    ]
+
+    with Live(console=console, refresh_per_second=12, transient=True) as live:
+        for idx, (label, color) in enumerate(stages, start=1):
+            for tick in range(4):
+                bar_filled = (idx - 1) * 5 + (tick + 1)
+                bar_total = len(stages) * 5
+                meter = "█" * bar_filled + "░" * (bar_total - bar_filled)
+                card = Panel(
+                    Align.center(
+                        Group(
+                            Spinner("dots12", text=Text(f" {label}", style=f"bold {color}")),
+                            Text(f"\n[{meter}] {int((bar_filled / bar_total) * 100)}%", style=f"bold {color}"),
+                        )
+                    ),
+                    title=f"[bold white]SCANNING TARGET: {file_name}[/bold white]",
+                    border_style=color,
+                    box=box.DOUBLE,
+                    width=76,
+                    padding=(1, 2),
+                )
+                live.update(Align.center(card))
+                time.sleep(0.06)
+
+
 def scan_image(file_path: Path) -> None:
     if not file_path.exists() or not file_path.is_file():
         return
 
-    time.sleep(0.35)
-    console.rule(f"[bold cyan]SCANNING: {file_path.name}[/bold cyan]")
-
-    tasks = [
-        "Computing MD5 / SHA-1 / SHA-256 hashes",
-        "Extracting EXIF device, timestamps & GPS data",
-        "Scanning metadata & chunks for IP indicators",
-        "Analyzing RGB stats, entropy & trailing bytes",
-        "Running external Kali CLI tools (exiftool / binwalk)",
-    ]
-
-    with Progress(
-        SpinnerColumn(spinner_name="dots12", style="bold cyan"),
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(bar_width=30),
-        transient=True,
-        console=console,
-    ) as progress:
-        for desc in tasks:
-            task_id = progress.add_task(desc, total=100)
-            for pct in range(0, 101, 25):
-                progress.update(task_id, completed=pct)
-                time.sleep(0.05)
+    time.sleep(0.25)
+    console.print(Align.center(f"[bold cyan]═══ FORENSIC SCAN: {file_path.name} ═══[/bold cyan]"))
+    animate_scan_stages(file_path.name)
 
     stat_info = file_path.stat()
     hashes = compute_hashes(file_path)
@@ -393,7 +455,7 @@ def scan_image(file_path: Path) -> None:
             meta_info = parse_exif_and_location(img)
             stego_info = analyze_pixels_and_stego(img, file_path)
     except Exception as exc:
-        console.print(f"[bold red][!] Pillow image parse warning:[/bold red] {exc}")
+        console.print(Align.center(f"[bold red][!] Pillow image parse warning:[/bold red] {exc}"))
 
     cli_tools = run_optional_cli_tools(file_path)
 
@@ -403,8 +465,9 @@ def scan_image(file_path: Path) -> None:
         border_style="bright_blue",
         header_style="bold magenta",
         show_lines=True,
+        width=96,
     )
-    table.add_column("Category", style="bold cyan", no_wrap=True)
+    table.add_column("Category", style="bold cyan", no_wrap=True, width=26)
     table.add_column("Findings", style="white")
 
     table.add_row("File Path & Size", f"{file_path.resolve()} ({stat_info.st_size:,} bytes)")
@@ -447,9 +510,11 @@ def scan_image(file_path: Path) -> None:
         "\n".join(f"{tool}: {status}" for tool, status in cli_tools.items()),
     )
 
-    console.print(table)
+    console.print(Align.center(table))
     console.print(
-        f"[dim]By {AUTHOR_INFO['name']} ({AUTHOR_INFO['role']}) — {AUTHOR_INFO['facebook_group']}[/dim]\n"
+        Align.center(
+            f"[dim]By {AUTHOR_INFO['name']} ({AUTHOR_INFO['role']}) — {AUTHOR_INFO['facebook_group']}[/dim]\n"
+        )
     )
 
 
@@ -482,12 +547,17 @@ def main() -> None:
     print_banner_and_auth()
 
     WATCH_FOLDER.mkdir(parents=True, exist_ok=True)
-    console.print(
-        f"[bold green][+] Watching folder:[/bold green] [underline]{WATCH_FOLDER.resolve()}[/underline] for JPG, JPEG, and PNG files..."
+    status_panel = Panel(
+        Align.center(
+            f"[bold green][+] Watching folder:[/bold green] [underline]{WATCH_FOLDER.resolve()}[/underline]\n"
+            "[dim]Supported formats: JPG, JPEG, PNG • Drop or move files into ./imageveiw • Press Ctrl+C to stop[/dim]"
+        ),
+        title="[bold cyan]WATCHDOG DAEMON ACTIVE[/bold cyan]",
+        border_style="green",
+        box=box.ROUNDED,
+        width=96,
     )
-    console.print(
-        "[dim]Drop or move an image into ./imageveiw to trigger automatic scanning. Press Ctrl+C to stop.[/dim]\n"
-    )
+    console.print(Align.center(status_panel))
 
     existing = sorted(
         p
@@ -503,10 +573,20 @@ def main() -> None:
     observer.start()
 
     try:
-        while True:
-            time.sleep(1)
+        with Live(console=console, refresh_per_second=6, transient=True) as watch_live:
+            pulse_chars = ["◐", "◓", "◑", "◒"]
+            idx = 0
+            while True:
+                ch = pulse_chars[idx % len(pulse_chars)]
+                idx += 1
+                watch_live.update(
+                    Align.center(
+                        Text(f" {ch} Monitoring {WATCH_FOLDER} for new images... ", style="bold cyan")
+                    )
+                )
+                time.sleep(0.25)
     except KeyboardInterrupt:
-        console.print("\n[bold yellow][!] Stopping IMAGE SCANNER...[/bold yellow]")
+        console.print(Align.center("\n[bold yellow][!] Stopping IMAGE SCANNER...[/bold yellow]"))
         observer.stop()
     observer.join()
     sys.exit(0)
