@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-IMAGE SCANNER
+IMAGE SCANNER (Manual Interactive Mode)
 Author: Elijah Atienza (CEO of TokemekiAi)
 """
 
@@ -21,12 +21,9 @@ from rich.align import Align
 from rich.console import Console, Group
 from rich.live import Live
 from rich.panel import Panel
-from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn
 from rich.spinner import Spinner
 from rich.table import Table
 from rich.text import Text
-from watchdog.events import FileSystemEventHandler
-from watchdog.observers import Observer
 
 console = Console()
 
@@ -39,170 +36,71 @@ IP_REGEX = re.compile(
 AUTHOR_INFO = {
     "name": "Elijah Atienza",
     "role": "CEO of TokemekiAi",
-    "facebook_group": "https://www.facebook.com/groups/1838033610428997 (The Shadow Group)",
-    "facebook_profile": "https://www.facebook.com/groups/1838033610428997/user/61597279555344",
-    "youtube": "https://www.youtube.com/@Theshadow175",
-    "tiktok": "https://www.tiktok.com/@theshadow.exe175",
+    "facebook_group": "https://www.facebook.com/groups/1838033610428997",
     "github": "https://github.com/kalilinux175",
 }
 
 AUTHORIZATION_NOTICE = (
-    "AUTHORIZED CYBERSECURITY & FORENSICS USE ONLY: Use IMAGE SCANNER strictly on "
-    "images, systems, and files that you own or have explicit legal and organizational "
-    "authorization to inspect. Unauthorized access, data extraction, or policy violations "
-    "are prohibited."
+    "AUTHORIZED FORENSICS USE ONLY: Scan only images and files you own or have "
+    "explicit authorization to inspect."
 )
 
-KALI_DRAGON_ART = [
-    "..............                                     ",
-    "            ..,;:ccc,.                             ",
-    "          ......''';lxO.                           ",
-    ".....''''..........,:ld;                           ",
-    "           .';;;:::;,,.x,                          ",
-    "      ..'''.            0Xxoc:,.  ...              ",
-    "  ....                ,ONkc;,;cokOdc',.            ",
-    " .                   OMo           ':ddo.          ",
-    "                    dMc               :OO;         ",
-    "                    0M.                 .:o.       ",
-    "                    ;Wd                            ",
-    "                     ;XO,                          ",
-    "                       ,d0Odlc;,..                 ",
-    "                           ..',;:cdOOd::,.         ",
-    "                                    .:d;.':;.      ",
-    "                                       'd,  .'     ",
-    "                                         ;l   ..   ",
-    "                                          .o       ",
-    "                                            c      ",
-    "                                            .'     ",
-    "                                             .     ",
-]
-
-LEFT_TOOLS = [
-    ("01. Auto Folder Watch", "Monitors ./imageveiw for JPG/JPEG/PNG"),
-    ("02. Hash Digest Engine", "Computes MD5, SHA-1 & SHA-256 hashes"),
-    ("03. EXIF Device Info", "Reads Make, Model & Software tags"),
-    ("04. Capture Timestamps", "Extracts original & digitized times"),
-    ("05. GPS Coordinates", "Parses EXIF GPS & OpenStreetMap link"),
-]
-
-RIGHT_TOOLS = [
-    ("06. IP Indicator Scan", "Checks metadata & chunks for IPv4 strings"),
-    ("07. Pixel & RGB Stats", "Computes mean & std-dev across RGB"),
-    ("08. Entropy & EOF Check", "Checks file/LSB entropy & trailing bytes"),
-    ("09. exiftool Hook", "Runs external exiftool when installed"),
-    ("10. binwalk Hook", "Scans embedded signatures via binwalk"),
+MINI_DRAGON = [
+    "     ..,;:ccc,.       ",
+    "   ......''';lxO.     ",
+    "......''.....,:ld;    ",
+    "     .';;;:::;,,.x,   ",
+    " ..'''.      0Xxoc:,. ",
+    " ..         ,ONkc;,;co",
+    "            OMo      '",
+    "             ;XO,     ",
+    "               ,d0Odlc",
+    "                   ..'",
 ]
 
 
-def colorize_dragon(primary_color: str, accent_color: str, pulse_row: int | None = None) -> Text:
-    """Renders the Kali dragon with a subtle vertical scanline shimmer."""
-    text = Text()
-    for idx, line in enumerate(KALI_DRAGON_ART):
-        row_color = accent_color if pulse_row is not None and abs(idx - pulse_row) <= 1 else primary_color
-        text.append(line + "\n", style=row_color)
-    return text
+def render_mini_dragon(highlight_row: int | None = None) -> Text:
+    art = Text()
+    for i, line in enumerate(MINI_DRAGON):
+        style = "bold bright_cyan" if highlight_row is not None and i == highlight_row else "bold bright_blue"
+        art.append(line + "\n", style=style)
+    return art
 
 
-def build_dragon_side_stage(
-    border_color: str = "cyan",
-    dragon_color: str = "bright_blue",
-    accent_color: str = "bright_cyan",
-    pulse_row: int | None = None,
-    spinner_frame: str = "⠋",
-) -> Align:
-    """Places tools on the left and right sides with the Kali dragon centered in the middle."""
-    stage = Table(
-        box=box.DOUBLE_EDGE,
-        border_style=border_color,
-        show_header=True,
-        header_style="bold magenta",
-        padding=(0, 2),
-    )
-    stage.add_column("LEFT TOOLS", style="bold green", width=36)
-    stage.add_column("KALI DRAGON CORE", justify="center", width=54)
-    stage.add_column("RIGHT TOOLS", style="bold yellow", width=36)
-
-    left_block = "\n".join(
-        f"[bold white]{name}[/bold white]\n[dim]{desc}[/dim]" for name, desc in LEFT_TOOLS
-    )
-    right_block = "\n".join(
-        f"[bold white]{name}[/bold white]\n[dim]{desc}[/dim]" for name, desc in RIGHT_TOOLS
-    )
-
-    dragon_rendered = colorize_dragon(dragon_color, accent_color, pulse_row=pulse_row)
-    title_line = Text.from_markup(
-        f"\n[bold cyan]{spinner_frame} IMAGE SCANNER v2.0[/bold cyan] "
-        f"[bold white]—[/bold white] [bold bright_magenta]{AUTHOR_INFO['name']}[/bold bright_magenta]\n"
-        f"[dim]{AUTHOR_INFO['role']} • Forensic & Stego Engine[/dim]"
-    )
-
-    center_group = Group(
-        Align.center(dragon_rendered),
-        Align.center(title_line),
-    )
-
-    stage.add_row(left_block, center_group, right_block)
-    return Align.center(stage)
-
-
-def print_banner_and_auth() -> None:
-    borders = ["cyan", "bright_cyan", "bright_blue", "magenta", "bright_magenta", "cyan"]
-    dragon_colors = ["blue", "bright_blue", "cyan", "bright_cyan", "bright_blue", "blue"]
-    spinner_frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
-
-    with Live(console=console, refresh_per_second=16, transient=True) as live:
-        for step in range(28):
-            b_col = borders[step % len(borders)]
-            d_col = dragon_colors[step % len(dragon_colors)]
-            a_col = "bright_white" if step % 4 == 0 else "bright_cyan"
-            pulse_row = step % len(KALI_DRAGON_ART)
-            sp_frame = spinner_frames[step % len(spinner_frames)]
-            live.update(
-                build_dragon_side_stage(
-                    border_color=b_col,
-                    dragon_color=d_col,
-                    accent_color=a_col,
-                    pulse_row=pulse_row,
-                    spinner_frame=sp_frame,
-                )
+def show_header() -> None:
+    with Live(console=console, refresh_per_second=12, transient=True) as live:
+        for row in range(len(MINI_DRAGON)):
+            header_box = Panel(
+                Align.center(
+                    Group(
+                        Align.center(render_mini_dragon(highlight_row=row)),
+                        Text("\nIMAGE SCANNER • MANUAL MODE", style="bold cyan"),
+                        Text(f"{AUTHOR_INFO['name']} ({AUTHOR_INFO['role']})", style="dim"),
+                    )
+                ),
+                border_style="cyan",
+                box=box.ROUNDED,
+                width=58,
+                padding=(0, 1),
             )
-            time.sleep(0.06)
+            live.update(Align.center(header_box))
+            time.sleep(0.045)
 
-    console.print(
-        build_dragon_side_stage(
-            border_color="bright_cyan",
-            dragon_color="bright_blue",
-            accent_color="cyan",
-            pulse_row=None,
-            spinner_frame="◆",
-        )
-    )
-
-    community_panel = Panel(
+    static_header = Panel(
         Align.center(
-            f"[bold yellow]Facebook Group:[/bold yellow] {AUTHOR_INFO['facebook_group']}\n"
-            f"[bold yellow]Facebook User:[/bold yellow]  {AUTHOR_INFO['facebook_profile']}\n"
-            f"[bold yellow]YouTube:[/bold yellow]        {AUTHOR_INFO['youtube']}\n"
-            f"[bold yellow]TikTok:[/bold yellow]         {AUTHOR_INFO['tiktok']}\n"
-            f"[bold yellow]GitHub:[/bold yellow]         {AUTHOR_INFO['github']}"
+            Group(
+                Align.center(render_mini_dragon()),
+                Text("\nIMAGE SCANNER • MANUAL MODE", style="bold cyan"),
+                Text(f"{AUTHOR_INFO['name']} ({AUTHOR_INFO['role']})", style="dim"),
+                Text(AUTHORIZATION_NOTICE, style="red"),
+            )
         ),
-        title="[bold cyan]COMMUNITY & AUTHOR CHANNELS[/bold cyan]",
         border_style="bright_blue",
         box=box.ROUNDED,
-        padding=(0, 2),
-        width=96,
+        width=66,
+        padding=(0, 1),
     )
-    console.print(Align.center(community_panel))
-
-    auth_panel = Panel(
-        Align.center(f"[white]{AUTHORIZATION_NOTICE}[/white]"),
-        title="[bold red]AUTHORIZATION & COMPLIANCE NOTICE[/bold red]",
-        border_style="red",
-        box=box.HEAVY,
-        padding=(0, 2),
-        width=96,
-    )
-    console.print(Align.center(auth_panel))
+    console.print(Align.center(static_header))
 
 
 def compute_hashes(file_path: Path) -> dict[str, str]:
@@ -260,7 +158,6 @@ def parse_exif_and_location(img: Image.Image) -> dict:
         "datetime_digitized": "Not found",
         "gps_coords": "Not embedded in EXIF",
         "maps_link": "N/A",
-        "raw_exif_count": 0,
         "embedded_ips": [],
     }
 
@@ -273,8 +170,6 @@ def parse_exif_and_location(img: Image.Image) -> dict:
     exif_data = img.getexif()
     if exif_data:
         tag_map = {ExifTags.TAGS.get(k, k): v for k, v in exif_data.items()}
-        info["raw_exif_count"] = len(tag_map)
-
         info["device_make"] = str(tag_map.get("Make", "Not found"))
         info["device_model"] = str(tag_map.get("Model", "Not found"))
         info["software"] = str(tag_map.get("Software", "Not found"))
@@ -354,11 +249,11 @@ def run_optional_cli_tools(file_path: Path) -> dict[str, str]:
                 timeout=8,
             )
             lines = proc.stdout.strip().splitlines()
-            results["exiftool"] = f"Available ({len(lines)} tags parsed)"
+            results["exiftool"] = f"Available ({len(lines)} tags)"
         except Exception as exc:
             results["exiftool"] = f"Error: {exc}"
     else:
-        results["exiftool"] = "Not installed (apt install exiftool)"
+        results["exiftool"] = "Not installed"
 
     if shutil.which("binwalk"):
         try:
@@ -373,55 +268,43 @@ def run_optional_cli_tools(file_path: Path) -> dict[str, str]:
                 for ln in proc.stdout.strip().splitlines()
                 if ln and not ln.startswith(("DECIMAL", "HEXADECIMAL", "---"))
             ]
-            results["binwalk"] = f"{len(sig_lines)} signature line(s) detected"
+            results["binwalk"] = f"{len(sig_lines)} signature line(s)"
         except Exception as exc:
             results["binwalk"] = f"Error: {exc}"
     else:
-        results["binwalk"] = "Not installed (apt install binwalk)"
+        results["binwalk"] = "Not installed"
 
     return results
 
 
-def animate_scan_stages(file_name: str) -> None:
-    """Displays an animated centered stage while scanning a target image."""
-    stages = [
-        ("Hashing file stream (MD5 / SHA-1 / SHA-256)", "cyan"),
-        ("Parsing EXIF tags, timestamps & GPS coordinates", "bright_cyan"),
-        ("Inspecting metadata & chunks for IPv4 strings", "bright_blue"),
-        ("Calculating RGB stats, entropy & EOF trailing bytes", "magenta"),
-        ("Checking external forensic tools (exiftool / binwalk)", "green"),
+def animate_scan(file_name: str) -> None:
+    steps = [
+        "Hashing file...",
+        "Reading EXIF & GPS...",
+        "Checking IP indicators...",
+        "Analyzing RGB & entropy...",
+        "Running CLI hooks...",
     ]
-
     with Live(console=console, refresh_per_second=12, transient=True) as live:
-        for idx, (label, color) in enumerate(stages, start=1):
-            for tick in range(4):
-                bar_filled = (idx - 1) * 5 + (tick + 1)
-                bar_total = len(stages) * 5
-                meter = "█" * bar_filled + "░" * (bar_total - bar_filled)
+        for step in steps:
+            for _ in range(3):
                 card = Panel(
-                    Align.center(
-                        Group(
-                            Spinner("dots12", text=Text(f" {label}", style=f"bold {color}")),
-                            Text(f"\n[{meter}] {int((bar_filled / bar_total) * 100)}%", style=f"bold {color}"),
-                        )
-                    ),
-                    title=f"[bold white]SCANNING TARGET: {file_name}[/bold white]",
-                    border_style=color,
-                    box=box.DOUBLE,
-                    width=76,
-                    padding=(1, 2),
+                    Align.center(Spinner("dots", text=Text(f" {step}", style="bold cyan"))),
+                    title=f"[white]{file_name}[/white]",
+                    border_style="cyan",
+                    box=box.ROUNDED,
+                    width=48,
                 )
                 live.update(Align.center(card))
-                time.sleep(0.06)
+                time.sleep(0.05)
 
 
 def scan_image(file_path: Path) -> None:
     if not file_path.exists() or not file_path.is_file():
+        console.print(Align.center(f"[red]File not found: {file_path}[/red]"))
         return
 
-    time.sleep(0.25)
-    console.print(Align.center(f"[bold cyan]═══ FORENSIC SCAN: {file_path.name} ═══[/bold cyan]"))
-    animate_scan_stages(file_path.name)
+    animate_scan(file_path.name)
 
     stat_info = file_path.stat()
     hashes = compute_hashes(file_path)
@@ -440,7 +323,6 @@ def scan_image(file_path: Path) -> None:
         "datetime_digitized": "Unknown",
         "gps_coords": "Unknown",
         "maps_link": "N/A",
-        "raw_exif_count": 0,
         "embedded_ips": [],
     }
     img_format = "Unknown"
@@ -455,142 +337,158 @@ def scan_image(file_path: Path) -> None:
             meta_info = parse_exif_and_location(img)
             stego_info = analyze_pixels_and_stego(img, file_path)
     except Exception as exc:
-        console.print(Align.center(f"[bold red][!] Pillow image parse warning:[/bold red] {exc}"))
+        console.print(Align.center(f"[bold red][!] Parse error:[/bold red] {exc}"))
 
     cli_tools = run_optional_cli_tools(file_path)
 
     table = Table(
-        title=f"Forensic Report — {file_path.name}",
+        title=f"Report — {file_path.name}",
         box=box.ROUNDED,
         border_style="bright_blue",
         header_style="bold magenta",
         show_lines=True,
-        width=96,
+        width=84,
     )
-    table.add_column("Category", style="bold cyan", no_wrap=True, width=26)
-    table.add_column("Findings", style="white")
+    table.add_column("Field", style="bold cyan", no_wrap=True, width=22)
+    table.add_column("Value", style="white")
 
-    table.add_row("File Path & Size", f"{file_path.resolve()} ({stat_info.st_size:,} bytes)")
-    table.add_row("Format & Dimensions", f"{img_format} | Mode: {img_mode} | Resolution: {img_size}")
+    table.add_row("Path & Size", f"{file_path.resolve()} ({stat_info.st_size:,} bytes)")
+    table.add_row("Image Info", f"{img_format} | {img_mode} | {img_size}")
     table.add_row(
-        "Filesystem Timestamps",
+        "Timestamps",
         f"Modified: {datetime.fromtimestamp(stat_info.st_mtime)} | Changed: {datetime.fromtimestamp(stat_info.st_ctime)}",
     )
     table.add_row(
-        "EXIF Device & Software",
-        f"Make: {meta_info['device_make']} | Model: {meta_info['device_model']} | Software: {meta_info['software']}",
+        "Device / Software",
+        f"Make: {meta_info['device_make']} | Model: {meta_info['device_model']} | SW: {meta_info['software']}",
     )
     table.add_row(
-        "EXIF Capture Time",
+        "EXIF Time",
         f"Original: {meta_info['datetime_original']} | Digitized: {meta_info['datetime_digitized']}",
     )
     table.add_row(
-        "Location (GPS EXIF)",
+        "GPS",
         f"{meta_info['gps_coords']}"
         + (f"\nMap: {meta_info['maps_link']}" if meta_info["maps_link"] != "N/A" else ""),
     )
-    ip_display = (
-        ", ".join(meta_info["embedded_ips"])
-        if meta_info["embedded_ips"]
-        else "None found in metadata/chunks (cameras do not embed IP addresses by default)"
+    table.add_row(
+        "IP Indicators",
+        ", ".join(meta_info["embedded_ips"]) if meta_info["embedded_ips"] else "None found",
     )
-    table.add_row("Embedded IP Indicators", ip_display)
     table.add_row(
         "Hashes",
         f"MD5:    {hashes['MD5']}\nSHA-1:  {hashes['SHA-1']}\nSHA-256:{hashes['SHA-256']}",
     )
     table.add_row(
-        "Pixel & Stego Metrics",
-        f"Mean RGB: {stego_info['mean_rgb']} | StdDev RGB: {stego_info['std_rgb']}\n"
-        f"File Entropy: {stego_info['file_entropy']} / 8.0 | LSB Entropy: {stego_info['lsb_entropy']} / 8.0\n"
-        f"Trailing Bytes After EOF/IEND: {stego_info['trailing_bytes']}",
+        "RGB & Stego",
+        f"Mean RGB: {stego_info['mean_rgb']} | StdDev: {stego_info['std_rgb']}\n"
+        f"File Entropy: {stego_info['file_entropy']}/8.0 | LSB Entropy: {stego_info['lsb_entropy']}/8.0\n"
+        f"Trailing Bytes: {stego_info['trailing_bytes']}",
     )
-    table.add_row(
-        "Kali CLI Integrations",
-        "\n".join(f"{tool}: {status}" for tool, status in cli_tools.items()),
-    )
+    table.add_row("CLI Tools", " | ".join(f"{k}: {v}" for k, v in cli_tools.items()))
 
     console.print(Align.center(table))
-    console.print(
-        Align.center(
-            f"[dim]By {AUTHOR_INFO['name']} ({AUTHOR_INFO['role']}) — {AUTHOR_INFO['facebook_group']}[/dim]\n"
-        )
+    console.print()
+
+
+def list_images(folder: Path) -> list[Path]:
+    folder.mkdir(parents=True, exist_ok=True)
+    return sorted(
+        p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS
     )
 
 
-class ImageViewHandler(FileSystemEventHandler):
-    def __init__(self) -> None:
-        super().__init__()
-        self._recent_scans: dict[str, float] = {}
+def display_image_picker(images: list[Path]) -> None:
+    picker = Table(
+        title=f"Images in ./{WATCH_FOLDER.name}",
+        box=box.SIMPLE_HEAVY,
+        border_style="cyan",
+        header_style="bold yellow",
+        width=72,
+    )
+    picker.add_column("#", style="bold cyan", justify="right", width=4)
+    picker.add_column("Filename", style="bold white")
+    picker.add_column("Size", style="dim", justify="right", width=12)
 
-    def _should_process(self, path_str: str) -> bool:
-        p = Path(path_str)
-        if p.suffix.lower() not in SUPPORTED_EXTENSIONS:
-            return False
-        now = time.monotonic()
-        last = self._recent_scans.get(str(p.resolve()), 0.0)
-        if now - last < 1.5:
-            return False
-        self._recent_scans[str(p.resolve())] = now
-        return True
+    for idx, img_path in enumerate(images, start=1):
+        size_kb = f"{img_path.stat().st_size / 1024:.1f} KB"
+        picker.add_row(str(idx), img_path.name, size_kb)
 
-    def on_created(self, event) -> None:
-        if not event.is_directory and self._should_process(event.src_path):
-            scan_image(Path(event.src_path))
+    console.print(Align.center(picker))
 
-    def on_moved(self, event) -> None:
-        if not event.is_directory and self._should_process(event.dest_path):
-            scan_image(Path(event.dest_path))
+
+def parse_selection(raw: str, count: int) -> list[int] | str:
+    choice = raw.strip().lower()
+    if choice in ("q", "quit", "exit"):
+        return "quit"
+    if choice in ("r", "refresh", "reload"):
+        return "refresh"
+    if choice in ("all", "*"):
+        return list(range(count))
+
+    selected: list[int] = []
+    for token in choice.replace(";", ",").split(","):
+        token = token.strip()
+        if not token:
+            continue
+        if "-" in token:
+            parts = token.split("-", 1)
+            if parts[0].isdigit() and parts[1].isdigit():
+                start, end = int(parts[0]), int(parts[1])
+                step = 1 if start <= end else -1
+                for num in range(start, end + step, step):
+                    if 1 <= num <= count and (num - 1) not in selected:
+                        selected.append(num - 1)
+        elif token.isdigit():
+            num = int(token)
+            if 1 <= num <= count and (num - 1) not in selected:
+                selected.append(num - 1)
+
+    return selected if selected else "invalid"
 
 
 def main() -> None:
-    print_banner_and_auth()
+    show_header()
 
-    WATCH_FOLDER.mkdir(parents=True, exist_ok=True)
-    status_panel = Panel(
-        Align.center(
-            f"[bold green][+] Watching folder:[/bold green] [underline]{WATCH_FOLDER.resolve()}[/underline]\n"
-            "[dim]Supported formats: JPG, JPEG, PNG • Drop or move files into ./imageveiw • Press Ctrl+C to stop[/dim]"
-        ),
-        title="[bold cyan]WATCHDOG DAEMON ACTIVE[/bold cyan]",
-        border_style="green",
-        box=box.ROUNDED,
-        width=96,
-    )
-    console.print(Align.center(status_panel))
-
-    existing = sorted(
-        p
-        for p in WATCH_FOLDER.iterdir()
-        if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS
-    )
-    for img_path in existing:
-        scan_image(img_path)
-
-    event_handler = ImageViewHandler()
-    observer = Observer()
-    observer.schedule(event_handler, str(WATCH_FOLDER), recursive=False)
-    observer.start()
-
-    try:
-        with Live(console=console, refresh_per_second=6, transient=True) as watch_live:
-            pulse_chars = ["◐", "◓", "◑", "◒"]
-            idx = 0
-            while True:
-                ch = pulse_chars[idx % len(pulse_chars)]
-                idx += 1
-                watch_live.update(
-                    Align.center(
-                        Text(f" {ch} Monitoring {WATCH_FOLDER} for new images... ", style="bold cyan")
-                    )
+    while True:
+        images = list_images(WATCH_FOLDER)
+        if not images:
+            console.print(
+                Align.center(
+                    f"[yellow]No JPG/JPEG/PNG images in ./{WATCH_FOLDER.name}. "
+                    "Add files, then press Enter to refresh or 'q' to quit.[/yellow]"
                 )
-                time.sleep(0.25)
-    except KeyboardInterrupt:
-        console.print(Align.center("\n[bold yellow][!] Stopping IMAGE SCANNER...[/bold yellow]"))
-        observer.stop()
-    observer.join()
-    sys.exit(0)
+            )
+            cmd = console.input("[bold cyan]Action [Enter=refresh / q=quit]: [/bold cyan]").strip().lower()
+            if cmd in ("q", "quit", "exit"):
+                break
+            continue
+
+        display_image_picker(images)
+        console.print(
+            Align.center(
+                "[dim]Pick number(s) like [bold]1[/bold] or [bold]1,3[/bold] or [bold]1-3[/bold], "
+                "[bold]all[/bold] for every image, [bold]r[/bold] to refresh, [bold]q[/bold] to quit.[/dim]"
+            )
+        )
+        raw = console.input("[bold green]Select image(s) to scan: [/bold green]")
+        parsed = parse_selection(raw, len(images))
+
+        if parsed == "quit":
+            break
+        if parsed == "refresh":
+            continue
+        if parsed == "invalid":
+            console.print(Align.center("[bold red]Invalid selection. Try again.[/bold red]\n"))
+            continue
+
+        for idx in parsed:
+            scan_image(images[idx])
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        console.print(Align.center("\n[bold yellow]Exited.[/bold yellow]"))
+        sys.exit(0)
